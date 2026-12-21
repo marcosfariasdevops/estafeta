@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/cli-validate.schema.json",
+  "title": "ValidationReport",
+  "description": "Output of estafeta validate --json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "valid", "files"],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "files": {
+      "description": "The configuration first, then the contracts.",
+      "type": "array",
+      "items": {
+        "title": "FileReport",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "valid", "problems"],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "title": "FileProblem",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["key", "message"],
+              "properties": {
+                "key": {
+                  "description": "Empty when the problem is about the whole file.",
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

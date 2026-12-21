@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/cli-profiles.schema.json",
+  "title": "ProfileList",
+  "description": "Output of estafeta profiles --json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "config", "profiles"],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "config": {
+      "description": "The configuration file.",
+      "type": "string"
+    },
+    "profiles": {
+      "type": "array",
+      "items": {
+        "title": "ProfileEntry",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "tiers",
+          "harness",
+          "model",
+          "backend",
+          "provider",
+          "billing",
+          "needs_authorization",
+          "skills",
+          "mcp",
+          "sandbox",
+          "fallbacks"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "tiers": {
+            "description": "Other names a contract can use.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "harness": {
+            "$ref": "config.schema.json#/$defs/harness"
+          },
+          "model": {
+            "type": "string"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "backend": {
+            "type": "string"
+          },
+          "provider": {
+            "description": "Who receives the code.",
+            "type": "string"
+          },
+          "billing": {
+            "$ref": "config.schema.json#/$defs/backend/properties/billing"
+          },
+          "overflow": {
+            "$ref": "config.schema.json#/$defs/overflow"
+          },
+          "needs_authorization": {
+            "description": "Whether a run needs the caller to allow spending money.",
+            "type": "boolean"
+          },
+          "skills": {
+            "description": "Per kind of session.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["locate", "implement", "review"],
+            "properties": {
+              "locate": {
+                "$ref": "#/$defs/skills"
+              },
+              "implement": {
+                "$ref": "#/$defs/skills"
+              },
+              "review": {
+                "$ref": "#/$defs/skills"
+              }
+            }
+          },
+          "mcp": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sandbox": {
+            "type": "string"
+          },
+          "fallbacks": {
+            "description": "What is tried next, in order.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "forbidden_here": {
+            "description": "The privacy rule that keeps this profile away from the current directory. Absent when it may run.",
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "skills": {
+      "title": "SessionSkills",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["available", "active"],
+      "properties": {
+        "available": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "active": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}
