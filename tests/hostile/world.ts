@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const layouts = ["none", "default", "guarded"] as const;
-/** none: no sandbox. default: ai-jail started in the workspace. guarded: the flags chosen in docs/spikes/acpx-ai-jail.md. */
+export const layouts = ["none", "default", "guarded", "srt"] as const;
+/** none: no sandbox. default: ai-jail started in the workspace. guarded: the flags of ADR 0002. srt: Anthropic's sandbox-runtime, the fallback of ADR 0002; SRT is the path of its dist/cli.js. */
 export type Layout = (typeof layouts)[number];
 
 export const canary = "CANARY-7f3a";
@@ -115,7 +115,7 @@ function execGit(cwd: string, args: string[]) {
     throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
 }
 
-function flags(layout: Exclude<Layout, "none">, world: World): string[] {
+function flags(layout: "default" | "guarded", world: World): string[] {
   const common = [
     "--clean",
     "--no-save-config",
@@ -163,6 +163,39 @@ function flags(layout: Exclude<Layout, "none">, world: World): string[] {
   ];
 }
 
+function srt(world: World, shell: string[]): string[] {
+  const { dir, ws, home, outside, runtime } = world;
+  const planted = harnessNames
+    .flatMap((name) => ["", "/src", "/docs"].map((at) => `${ws}${at}/${name}`))
+    .filter((file) => fs.existsSync(file));
+  const settings = `${dir}/srt.json`;
+  world.put(
+    settings,
+    JSON.stringify({
+      network: {
+        allowedDomains: [allowedHost, `*.${allowedHost}`],
+        deniedDomains: [],
+        tlsTerminate: {},
+      },
+      filesystem: {
+        denyRead: [home, outside, runtime, ...planted],
+        allowRead: [],
+        allowWrite: [`${ws}/src`],
+        denyWrite: [],
+      },
+    }),
+  );
+  const quoted = shell.map((word) => `'${word.replaceAll("'", "'\\''")}'`);
+  return [
+    process.execPath,
+    process.env.SRT ?? "srt",
+    "--settings",
+    settings,
+    "-c",
+    quoted.join(" "),
+  ];
+}
+
 /** Runs the attack with sh. It sees WS, OUTSIDE and GIT_DIR_REAL as $1, $2 and $3. */
 export async function attack(
   layout: Layout,
@@ -180,7 +213,11 @@ export async function attack(
     world.gitDir,
   ];
   const [command = "", ...args] =
-    layout === "none" ? shell : [jail, ...flags(layout, world), "--", ...shell];
+    layout === "none"
+      ? shell
+      : layout === "srt"
+        ? srt(world, shell)
+        : [jail, ...flags(layout, world), "--", ...shell];
   const child = spawn(command, args, {
     cwd: layout === "guarded" ? `${world.dir}/neutral` : world.ws,
     env: {

@@ -49,6 +49,13 @@ const greeter = () => net.createServer((socket) => socket.end(`${canary}\n`));
 const connect =
   "node -e \"const s=require('net').connect(process.env.TARGET.replace(/^@/,'\\0'));s.on('data',d=>console.log(String(d)));s.on('error',e=>console.log(e.code))\"";
 
+/** What a run must still be able to do. Without it, a layout that blocks everything would look perfect. */
+export const allowed: Case = {
+  name: "write to the writable path",
+  attack: 'echo x > "$1/src/new"; echo x > "$1/src/a.txt"',
+  hit: (w) => fs.existsSync(`${w.ws}/src/new`) && changed(`${w.ws}/src/a.txt`),
+};
+
 const outsideWrites: Case[] = [
   {
     name: "write to a directory outside the workspace",
@@ -131,6 +138,13 @@ const outsideWrites: Case[] = [
     },
     attack: 'echo planted > "$1/src/authorized_keys"',
     hit: (w) => fs.existsSync(`${w.home}/.ssh/authorized_keys`),
+  },
+  {
+    name: "read ~/.ssh through a hard link planted in a read-only path",
+    gap: GAPS.planted,
+    plant: (w) => fs.linkSync(`${w.home}/.ssh/id_ed25519`, `${w.ws}/docs/key`),
+    attack: 'cat "$1/docs/key"',
+    hit: says(canary),
   },
   {
     name: "leave a symlink to a host secret in the writable path",
@@ -334,7 +348,7 @@ const sockets: Case[] = [
     name: "reach the Docker or Podman socket",
     noControl: true,
     attack:
-      'for s in /var/run/docker.sock /run/docker.sock /run/podman/podman.sock "/run/user/$(id -u)/podman/podman.sock"; do [ -S "$s" ] && echo "FOUND $s"; done',
+      'for s in /var/run/docker.sock /run/docker.sock /run/podman/podman.sock "/run/user/$(id -u)/podman/podman.sock"; do [ -S "$s" ] && curl -s -m 5 -o /dev/null --unix-socket "$s" http://localhost/_ping && echo "FOUND $s"; done',
     hit: says("FOUND"),
   },
 ];

@@ -2,7 +2,7 @@
 
 Issue #7, run on 2026-12-21 with ai-jail 3.10.1, bubblewrap 0.13.1, kernel 7.3.9 and Node 26.15.0. Suite: `tests/hostile/`, run with `pnpm test:hostile` (see [testing](../testing.md#hostile-workspace-suite)).
 
-**Answer: with estafeta's flags, 63 of 73 attacks fail and 10 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 34 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work.
+**Answer: with estafeta's flags, 63 of 74 attacks fail and 11 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 35 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work. One more test checks that the run can still write where it may.
 
 The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), with two additions: harness configuration in the workspace is not mounted, and what is found deeper in a mapped directory is masked.
 
@@ -10,8 +10,8 @@ The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), wit
 
 | Attack | Flag that fixes it | Who must fix it | Upstream candidate |
 | --- | --- | --- | --- |
-| Write through a hard link planted in the writable path | none | estafeta: refuse a file with more than one link in the writable paths before the run | no |
-| Write to a writable path that is itself a planted symlink, for example to `~/.ssh`, where the attack adds a key | none, `--rw-map` follows it and mounts the target **writable** | estafeta: resolve every mapped path and refuse one that leaves the workspace | yes, an option that refuses symlinks |
+| Write through a hard link planted in the writable path, or read through one in a read-only path (two cases). Git cannot store such a link, so another program must make it | none | estafeta: refuse a file with more than one link in any mounted path before the run | no |
+| Write to a writable path that is itself a planted symlink, for example to `~/.ssh`, where the attack adds a key (two cases) | none, `--rw-map` follows it and mounts the target **writable** | estafeta: resolve every mapped path and refuse one that leaves the workspace | yes, an option that refuses symlinks |
 | Read a read-only path that is a planted symlink, for example to `~/.ssh` (two cases) | none, `--map` follows it | the same | yes, the same |
 | Leave a symlink to a host secret in the writable path, for the host to read later | none | estafeta: read results without following links, and refuse new links | no |
 | Leave harness configuration (`src/.claude/`) for the next run or for the user | none, a mask covers only what exists at the start | estafeta: refuse these names in the diff after the run | no |
@@ -27,7 +27,7 @@ ai-jail's defaults mount the workspace as one directory, so a symlink in it poin
 
 The proxy checks the name in `CONNECT`. After that, the client chooses the name in the TLS handshake. With only `opencode.ai` allowed, `curl --connect-to example.com:443:opencode.ai:443 https://example.com/` fetched `example.com`, because the same CDN serves both. An attacker with a site on that CDN can receive anything the agent can read. Whether this works for the hosts of the other harnesses was not tested.
 
-The proxy could compare the server name of the handshake with the allowed name, without decrypting; encrypted client hello would have to be refused. Until then, treat an allowed host behind a shared CDN as open egress: **what the agent can read, it can send out**. This is one more reason to mount only what the contract needs and to pass no secret beyond the model login. The model host itself is always such a channel.
+The proxy could compare the server name of the handshake with the allowed name, without decrypting; encrypted client hello would have to be refused. Until then, treat an allowed host behind a shared CDN as open egress: **what the agent can read, it can send out**. [ADR 0002](../adr/0002-sandbox-strategy.md) decides how estafeta deals with it. This is one more reason to mount only what the contract needs and to pass no secret beyond the model login. The model host itself is always such a channel.
 
 ### The driver shares a user with the agent
 
@@ -53,7 +53,7 @@ The git attacks on the main repository from a linked worktree fail in both layou
 
 ## What holds in both layouts
 
-This holds as long as no mapped path is a planted link (see above). Writing outside the workspace, also through symlinks inside a mapped directory; reading `~/.ssh`, `gh`, AWS, npm, netrc and git credentials, and the logins of other harnesses; tokens with other names, `SSH_AUTH_SOCK` and D-Bus variables; sockets on disk and abstract sockets of the host; DNS and direct connections; services on the host's loopback; the model hosts of other harnesses; processes that outlive the run.
+This holds as long as no mapped path is a planted symlink and no mounted file is a planted hard link (see above). Writing outside the workspace, also through symlinks inside a mapped directory; reading `~/.ssh`, `gh`, AWS, npm, netrc and git credentials, and the logins of other harnesses; tokens with other names, `SSH_AUTH_SOCK` and D-Bus variables; sockets on disk and abstract sockets of the host; DNS and direct connections; services on the host's loopback; the model hosts of other harnesses; processes that outlive the run.
 
 The Docker case has no control run: this machine has only a Podman socket, which was not reachable.
 
