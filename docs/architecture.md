@@ -73,6 +73,32 @@ The steps map to [spans](#span): the whole flow is `run`; starting the jail is `
 
 A `locate` run is the same flow without the diff guard, check, review and commit: estafeta checks the returned locations instead.
 
+## Contracts
+
+A contract is a TOML or JSON file. The schemas in [`schemas/`](../schemas/) are the source of truth for every field: `contract-locate`, `contract-implement`, `result-locate` and `result-implement`. The TypeScript types come from them (`pnpm run generate`). Complete examples: [`examples/locate.toml`](../examples/locate.toml) and [`examples/implement.toml`](../examples/implement.toml).
+
+| Field | Kind | Meaning |
+| --- | --- | --- |
+| `version`, `kind`, `id`, `profile`, `brief` | both, required | format version (1), kind of work, the caller's name for it, who does it, the task |
+| `cwd`, `timeout` | both | workspace (default: the caller's directory) and time limit in seconds (default: 1800) |
+| `read`, `deny`, `history` | both | what the agent sees: default the whole repository, nothing denied, no git history |
+| `language` | both | only groups results |
+| `targets`, `topic`, `max_results` | `locate` | where to search (globs allowed), for what, and how many places to return (default: 50) |
+| `write`, `check`, `commit` | `implement`, required | what may change, the command that must pass, the commit header |
+| `scratch` | `implement` | git-ignored build output that the check may write |
+| `max_attempts`, `on_fail` | `implement` | rounds to pass the check (default: 3), then `stop` (default) or `next-profile` |
+| `review`, `review_profile` | `implement` | `always` (default) or `never`, and who reviews |
+| `category` | `implement` | only groups results |
+
+Rules that the schema alone cannot say:
+
+- Paths are relative to the workspace, without `..`, `.` segments or wildcards, and never inside a `.git`. `.` alone is the whole repository; `write` and `scratch` do not accept it. These rules check the text only: links are checked on the host before the run ([ADR 0002](adr/0002-sandbox-strategy.md)).
+- A `write` or `scratch` path cannot lie in `deny`. `history` needs the whole repository as `read` and an empty `deny`.
+- The scope cannot include the directory where estafeta keeps its own state, unless `deny` covers it.
+- An unknown field is an error, so a contract cannot carry a billing authorization or a privacy rule. `depends_on` is refused until batches exist.
+
+A result carries a run status, and an `implement` result also the outcome of its review. It has a `commit` only when the run succeeded and the review approved or was skipped. A token count always names its sources, and an unknown one has no value.
+
 ## Glossary
 
 ### Work
