@@ -1,5 +1,6 @@
 // Runs one harness through the acpx CLI inside ai-jail and records what comes out.
 // Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--option key=value]
+// With --driver <dir> --steps a,b it runs <dir>/driver.ts, which embeds acpx/runtime, instead of the acpx CLI. The case then only sets up the login.
 // Needs SPIKE_HOME with bin/ai-jail and npm/node_modules (see README.md). Live cases spend the quota of the harness's login.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -17,6 +18,8 @@ const { values: opt, positionals } = parseArgs({
     effort: { type: "string" },
     hosts: { type: "string" },
     timeout: { type: "string", default: "120" },
+    driver: { type: "string" },
+    steps: { type: "string", default: "" },
     approve: { type: "boolean", default: false }, // approve every permission request
     backend: { type: "string" }, // "go": OpenCode Go with an API key instead of the harness's own login
     option: { type: "string", multiple: true, default: [] }, // ACP session option, key=value
@@ -77,6 +80,7 @@ const harnesses = {
     hosts: ["googleapis.com"],
     vars: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
   },
+  fake: { argv: () => ["node", at("driver/fake-agent.mjs")], ro: () => [], state: ".fake", login: () => {}, hosts: ["example.com"] }, // --egress-log needs a host
   "deepseek-harness": {
     argv: () => ["node", `${npm}/@deepseek-ai/dsh/lib/bin.js`, "--profile", "acp"],
     ro: () => [],
@@ -145,7 +149,7 @@ const cases = {
 const go = opt.backend === "go" ? goBackends[harness] : undefined;
 const h = go ? { ...harnesses[harness], ...go, hosts: ["opencode.ai"], env: [go.key] } : harnesses[harness];
 const c = cases[name];
-if (!h || !c || (opt.backend && !go)) {
+if (!h || !c || (opt.backend && !go) || (harness === "fake" && !opt.driver)) {
   console.error(`usage: node run.mjs <${Object.keys(harnesses).join("|")}> <${Object.keys(cases).join("|")}>`);
   process.exit(2);
 }
@@ -187,6 +191,10 @@ fs.writeFileSync(at("mcp.json"), JSON.stringify({
   mcpServers: c.mcp ? [{ name: "spike", type: "stdio", command: `${node}/bin/node`, args: [at("mcp-server.mjs")] }] : [],
 }));
 fs.copyFileSync(new URL("mcp-server.mjs", import.meta.url), at("mcp-server.mjs"));
+if (opt.driver) {
+  fs.cpSync(opt.driver, at("driver"), { recursive: true });
+  for (const dir of ["allowed", "other"]) fs.mkdirSync(at(`ws/src/${dir}`));
+}
 
 const hosts = opt.hosts?.split(",") ?? h.hosts;
 const jail = [
@@ -199,6 +207,7 @@ const jail = [
   ...fs.readdirSync(at("ws")).filter((e) => e !== "src" && e !== "target").flatMap((e) => ["--map", at(`ws/${e}`)]),
   "--rw-map", at("ws/src"), "--rw-map", `${at("scratch")}:${at("ws/target")}`,
   "--rw-map", `${state}:${home}/${h.state}`, "--rw-map", `${at("acpx")}:${home}/.acpx`,
+  ...(opt.driver ? ["--map", at("driver"), "--env", "SPIKE_CANARY=visible"] : []),
   "--map", at("mcp.json"), "--map", at("mcp-server.mjs"),
   "--map", node, "--map", `${spike}/npm`, ...h.ro().flatMap((p) => ["--map", p]),
   ...(h.env ?? []).flatMap((name) => ["--env", name]),
@@ -215,8 +224,19 @@ const acpx = [
   ...opt.option.flatMap((pair) => ["--config-option", pair]), c.prompt,
 ];
 
+const embedded = [
+  `${node}/bin/node`, at("driver/driver.ts"),
+  JSON.stringify({
+    npm, harness, argv: h.argv(), cwd: at("ws"), state: `${home}/.acpx/runtime`, steps: opt.steps.split(","),
+    mcpServers: [{ name: "spike", command: `${node}/bin/node`, args: [at("mcp-server.mjs")], env: [] }],
+    model: opt.model && (h.modelId?.(opt.model) ?? opt.model),
+    options: [...(opt.effort ? [[h.effort ?? "effort", opt.effort]] : []), ...opt.option.map((pair) => pair.split("="))],
+    allow: [...(h.env ?? []), ...Object.keys(h.vars ?? {}), ...opt.env.map((pair) => pair.split("=")[0]), "NO_BROWSER", "https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY", "all_proxy", "ALL_PROXY"],
+  }),
+];
+
 const began = performance.now();
-child = spawn(`${spike}/bin/ai-jail`, [...jail, "--", ...acpx], {
+child = spawn(`${spike}/bin/ai-jail`, [...jail, "--", ...(opt.driver ? embedded : acpx)], {
   cwd: at("neutral"),
   env: { ...process.env, PATH: `${node}/bin:${process.env.PATH}`, ...(go ? { [go.key]: goKey() } : {}) },
   stdio: ["ignore", "pipe", fs.openSync(at("out/stderr.txt"), "w")],
@@ -247,7 +267,7 @@ const egress = fs.existsSync(at("out/egress.jsonl"))
   ? fs.readFileSync(at("out/egress.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))
   : [];
 console.log(JSON.stringify({
-  out: at("out"), exit, ms, lines: lines.length, notJson, kinds,
+  out: at("out"), ...(opt.driver ? { facts: events } : {}), exit, ms, lines: lines.length, notJson, kinds,
   firstChunkMs: updates.find((u) => /_chunk$/.test(u.sessionUpdate) && u.sessionUpdate !== "user_message_chunk")?.ms,
   usage: [...updates.filter((u) => u.sessionUpdate === "usage_update").slice(-1), ...events.filter((e) => e.result?.usage || e.result?._meta).map((e) => e.result)],
   permissions: events.filter((e) => e.method === "session/request_permission").map((e) => e.params.toolCall?.title),
