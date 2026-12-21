@@ -1,0 +1,150 @@
+# Handoff
+
+Starting point for the first working session in this repository. Written on 2026-12-21 at the end of the planning session in [repo-standard](https://github.com/marcosfariasdevops/repo-standard). Live status lives in the GitHub issues and milestones; this file holds the context behind them.
+
+## What estafeta is
+
+A public, Apache-2.0, TypeScript tool that hands **contracts** (never free prompts) to coding agents and returns verified results. A **profile** picks the model, the harness that runs it, the backend that bills it, the skills and MCP servers it gets and its sandbox policy. Harnesses are driven over ACP by [acpx](https://github.com/openclaw/acpx) inside the [ai-jail](https://github.com/akitaonrails/ai-jail) sandbox, plus estafeta's own security layer. Interfaces: a CLI and an MCP server. Decisions: [ADR 0001](adr/0001-stack-and-scope.md).
+
+## Where to start
+
+1. [#1](https://github.com/marcosfariasdevops/estafeta/issues/1): apply the repo-standard rulesets and hooks. It changes repository settings, so the owner runs or approves it. Until then `dev` is unprotected; do not push to it directly anyway.
+2. [#2](https://github.com/marcosfariasdevops/estafeta/issues/2) and [#3](https://github.com/marcosfariasdevops/estafeta/issues/3): package skeleton, gate, architecture and glossary.
+3. Milestone 2 (spikes) before any product code: the stack in ADR 0001 is chosen from docs only. Nothing has been installed or run.
+
+Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
+
+## Milestones
+
+| # | Milestone | Issues |
+| --- | --- | --- |
+| 1 | [Bootstrap](https://github.com/marcosfariasdevops/estafeta/milestone/1) | #1 rulesets and hooks, #2 TypeScript skeleton, #3 architecture and glossary |
+| 2 | [Runtime spike: acpx inside ai-jail](https://github.com/marcosfariasdevops/estafeta/milestone/2) | #4 acpx CLI × five harnesses, #5 harness × backend, #6 embedded `acpx/runtime`, #7 hostile-workspace suite, #8 ADR sandbox strategy, #9 ADR backends and billing |
+| 3 | [Profiles and contracts](https://github.com/marcosfariasdevops/estafeta/milestone/3) | #10 profile schema, #11 contract schemas, #12 `validate` and `profiles` |
+| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server |
+| 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit |
+
+Later milestones, not published yet. Plan them once milestone 2 has answers:
+
+- **Native skills delivery**: each harness gets the profile's skills the way it loads its own (table below); prompt injection only as a reported fallback; skills only from trusted host paths, recorded with SHA-256.
+- **MCP delivery and guidance pack**: per-run MCP for every harness (acpx `mcpServers`), plus a pack of skills, MCP config and rules that teaches each orchestrator to use estafeta. Consider [rulesync](https://github.com/dyoshikawa/rulesync) for rendering it.
+- **Security layer and upstream**: estafeta's layer from ADR 0002 and the ai-jail pull requests.
+- **Batches, background jobs and compare** (acpx has `compare`).
+- **repo-standard integration**: a thin skill that replaces `skills/delegate`.
+
+## Research notes (2026-12-21, from docs; verify in the spikes)
+
+### acpx
+
+- https://github.com/openclaw/acpx, MIT, v0.27.1 (2026-12-18), Node `>=22.13.0`, pre-1.0. A headless ACP client that explicitly does not want to be an orchestrator (`VISION.md`).
+- Built-in agents cover all five harnesses:
+
+| Harness | acpx name | Launch command |
+| --- | --- | --- |
+| OpenCode | `opencode` | `opencode acp` |
+| Codex | `codex` | `npx @agentclientprotocol/codex-acp` |
+| Claude Code | `claude` | `npx @agentclientprotocol/claude-agent-acp` |
+| Antigravity | `antigravity` | official runtime `agy_acp_server.par`, or override `{"agents":{"antigravity":{"argv":["agy","acp"]}}}` |
+| DeepSeek Harness | `deepseek-harness` | `dsh --profile acp` |
+
+- CLI flags:
+  - `--format json`: NDJSON events.
+  - `--model <id>` and `--config-option reasoning_effort=<v>`.
+  - `--mcp-config <file>`: per-invocation `mcpServers`, replacing the project and global ones.
+  - `--permission-policy`: `autoApprove`/`autoDeny`/`defaultAction` by tool kind or title, not by path.
+  - Modes `--approve-all`, `--approve-reads`, `--deny-all`.
+  - Exit codes: 0 success, 1 agent error, 2 usage, 3 timeout, 4 no session, 5 permission denied, 130 interrupted.
+- Embedded API (`acpx/runtime`):
+  - `onPermissionRequest`;
+  - `permissionMode`;
+  - `agentProcessEnvAllow` / `agentProcessEnvBlock`;
+  - `mcpServers` per session;
+  - `acpx/flows`: workflows with checkpoints, a possible base for the implement loop.
+- Caveats:
+  - The docs say it is not a sandbox.
+  - The Claude adapter loads project and local Claude settings, so workspace skills with `allowed-tools` can pre-approve tools before acpx sees the request.
+  - Usage arrives only when the adapter sends it.
+
+### ai-jail
+
+- https://github.com/akitaonrails/ai-jail, GPL-3.0, v3.10.1 (2026-12-20). Uses bwrap, Landlock and seccomp on Linux, Seatbelt on macOS.
+- `ai-jail [OPTIONS] -- COMMAND`. Flags:
+  - paths: `--rw-map`, `--map`, `--ro-map`, `--mask`, `--deny-path`;
+  - git: `--protect-git-metadata`;
+  - network: `--no-network`, `--allow-host` (CONNECT proxy);
+  - environment: `--env NAME`;
+  - inspection: `--dry-run`.
+- A private tmpfs `$HOME` by default; the environment is filtered to an allow-list.
+- Its goal is "to prevent accidents"; it is not a defence against attackers.
+- Use it as an external binary only, never vendored, so its GPL does not apply to estafeta.
+- To check in #4:
+  - onboarding for an unknown command;
+  - stdout without a tty;
+  - harness state dirs;
+  - the common dir of a linked worktree.
+- Fallback: Anthropic [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (`srt`, Apache-2.0, v0.0.84, JSON settings with `allowWrite`, `denyRead`, `allowedDomains`).
+- Rejected:
+  - Landlock-only tools (nono, landrun): they cannot keep `.git` read-only inside a writable path, mask files or give a private `$HOME`.
+  - Containers and microVMs: heavier than needed.
+  - agent-safehouse: macOS only.
+
+### DeepSeek Harness and backends
+
+- **DeepSeek Harness** (`dsh`):
+  - https://github.com/deepseek-ai/deepseek-harness, MIT, npm `@deepseek-ai/dsh` 0.3.0-rc.4, Node `^24.22.3 || >=26.13.1`, developer preview.
+  - Headless: `dsh --profile headless [--json] [--session-id] [--permission-mode] [--approval-policy ask|never] [--add-dir] [--patch file.yml] task`. There is no `--model` flag; the model comes from config.
+  - The ACP profile is `--profile acp`.
+  - DeepSeek API: `DEEPSEEK_API_KEY`, default `baseURL` `https://api.deepseek.com/anthropic`.
+  - Custom providers: `cordis.patch.yml` → `llm-pi-ai` → `config.providers.<id>` with `apiKeyEnv`, `api`, `baseURL`, `models`.
+- **OpenCode Go** (https://opencode.ai/docs/go):
+  - Subscription plans: Go $10/mo, Go Plus $40/mo, Go Teams $20 per member, each with 5-hour, weekly and monthly usage limits.
+  - Base URL `https://opencode.ai/inference/go` with `/openai/v1/chat/completions`, `/openai/v1/responses`, `/anthropic/v1/messages` and `/google/v1beta/...`; keys look like `oc_sk_...`.
+  - DeepSeek models: `deepseek-v4.1-flash`, `deepseek-v4-pro`.
+  - Other harnesses are allowed (https://opencode.ai/docs/console/harnesses/) if they send a stable `x-opencode-session` header and their own User-Agent.
+  - That page lists DeepSeek Harness as a "known problematic client", so test it in #5.
+- **Claude Code on Go:** `ANTHROPIC_BASE_URL=https://opencode.ai/inference/go/anthropic`.
+- **Codex on Go:** `[model_providers.*]` in `~/.codex/config.toml` only.
+
+### Native skills per harness
+
+| Harness | User skill dirs | Project skill dirs | Extra or per-run | Load now |
+| --- | --- | --- | --- | --- |
+| OpenCode 2.5.1 | `~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills` | `.opencode/skills`, `.claude/skills`, `.agents/skills` | `"skills": [dirs]` in `opencode.json` | `@skill-id` |
+| Codex 0.179.0 | `$HOME/.agents/skills` | `.agents/skills` | `--profile`, `-c` | `$skill-name` |
+| Claude Code 2.1.353 | `~/.claude/skills` | `.claude/skills` | `--add-dir`, `--plugin-dir` | leading `/skill-name`; subagent `skills: [...]` preloads the full text |
+| agy 1.6.1 | `~/.gemini/config/skills`, `~/.agents/skills` | `.agents/skills` | plugins, `--settings` | `/skill-name` |
+| dsh 0.3.x | `$DSH_HOME/skills`, `$DSH_AGENTS_HOME/skills` | `.dsh/skills`, `.agents/skills` | `customSkillDirs`, `includeDefaultRoots: false` | `/name` is injected before the model step |
+
+ACP itself has no skills, so skill delivery stays per harness. Placing staged skills read-only in the jail's private `$HOME` works whatever the transport.
+
+### Other projects checked
+
+None covers scoped contracts, sandbox, check and review loops, billing-aware profiles and a ledger:
+
+- [Composio agent-orchestrator](https://github.com/ComposioHQ/agent-orchestrator)
+- [vibe-kanban](https://github.com/BloopAI/vibe-kanban)
+- [claude-squad](https://github.com/smtg-ai/claude-squad) (AGPL)
+- [agentapi](https://github.com/coder/agentapi) (archived)
+- [PAL `clink`](https://github.com/BeehiveInnovations/pal-mcp-server)
+- [LiteLLM](https://github.com/BerriAI/litellm)
+- [claude-code-router](https://github.com/musistudio/claude-code-router)
+
+[rulesync](https://github.com/dyoshikawa/rulesync) (MIT) renders rules, MCP and skills for Claude Code, Codex, OpenCode, Antigravity CLI and DeepSeek Harness, but writes files only; it has no per-run mode.
+
+## Reference design: delegate
+
+`skills/delegate/` in repo-standard (`dev` at `400a6b4`; the agy engine is on `milestone/3-antigravity-engine-acp-transport` at `00266c9`). Read it for ideas, do not port it line by line:
+
+- `scripts/engines.py`:
+  - `sandbox_prefix()`: the bwrap layout, the masks, the read-only `.git` and the private `$HOME`;
+  - `AGY_WORKSPACE_ROOTS`, `AGY_RW_DENY_NAMES`: harness config a workspace can plant;
+  - per-engine builders and parsers.
+- `scripts/delegate.py`:
+  - routing (`load_routing()`);
+  - the round loop, `review_prompt()` and commits;
+  - the unit contracts (`load_unit()`).
+- `scripts/scope.py` (`guard()`), `scripts/ledger.py`, `scripts/history.py`, `scripts/run_check_mcp.py`.
+- `templates/routing.toml`, `templates/unit.toml`, `templates/*-report.schema.json`.
+- `tests/test_delegate.py`: the source of hostile-workspace cases.
+
+The repo-standard planning that led here sits in its milestones 4–6 (issues #83–#98), now on hold; they will be closed as superseded or migrated once estafeta covers them.

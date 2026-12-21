@@ -1,0 +1,4 @@
+#!/bin/sh
+# Scans the staged change for secrets.
+set -eu
+exec sh "$(git rev-parse --show-toplevel)/scripts/check/secrets.sh" --staged
