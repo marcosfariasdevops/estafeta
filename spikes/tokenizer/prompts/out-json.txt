@@ -1,0 +1,1 @@
+Invent 15 products of a hardware shop and answer with a JSON array only: id, name, price, stock, city. Do not use tools.

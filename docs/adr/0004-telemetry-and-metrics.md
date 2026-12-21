@@ -84,7 +84,7 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 
 | Metric | Unit | Source | Span | Name |
 | --- | --- | --- | --- | --- |
-| Metered cost | currency of the price table | tokens × price table; 0 for `free` and `flat` | `turn` | `estafeta.cost.metered` |
+| Metered cost | currency of the price table | tokens × price table; 0 for `free` and `flat`, and `unknown` when a `flat` plan may have overflowed (ADR 0003) | `turn` | `estafeta.cost.metered` |
 | Metered-equivalent cost | currency of the price table | tokens × metered price of the same model | `turn` | `estafeta.cost.metered_equivalent` |
 | Quota fraction, per quota window | ratio | `flat` only: provider usage endpoint, or metered-equivalent cost ÷ plan limit when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
 | Cost reported by the agent | currency it reports | adapter | `turn` | `estafeta.cost.reported` |

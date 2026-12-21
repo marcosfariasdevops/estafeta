@@ -1,0 +1,1 @@
+Answer with a Markdown table of ten HTTP status codes (code, name, when it is used), then a POSIX shell script that checks a URL and prints its status. Do not use tools.
