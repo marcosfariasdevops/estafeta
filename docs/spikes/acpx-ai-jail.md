@@ -57,6 +57,7 @@ For every harness:
 ```text
 --clean --no-save-config --no-status-bar --exec
 --no-toolchains --no-mise --no-agent-state --no-gpu --no-display
+--mask ~/.gitconfig
 --no-network --allow-host <model host> --egress-log <file> --run-summary <file>
 --map <Node> --map <acpx and adapters> --rw-map <run state>:<state directory> --rw-map <acpx config>:~/.acpx
 ```
@@ -116,7 +117,7 @@ Default modes: Claude Code `auto`, Codex `agent`, OpenCode `build`, DeepSeek Har
 | Antigravity | none, its mode `default` asks; `accept-edits` does not | the turn ends, exit 5 | the read tool sends no request, a shell search or listing does |
 | DeepSeek Harness | `DSH_PERMISSION_MODE=read-only` in the environment | the agent is told and finishes its turn, exit 5 | no request |
 
-- For Codex, a policy that approves only `read` and `search` blocks `head README.md`, because its kind is `execute`. Antigravity has the same problem when it chooses `rg` or `find`: two of the five read-only tasks ended with exit 5. A `locate` contract on either must approve `execute` and rely on the read-only mount, or give it another way to read.
+- For Codex, a policy that approves only `read` and `search` blocks `head README.md`, because its kind is `execute`. Antigravity has the same problem when it chooses `rg` or `find`: two of the five read-only tasks (`s3` and `s4`) ended with exit 5. The samples `antigravity-s3` and `antigravity-s4` are second runs that approve everything; `antigravity-s4-refused` is a first one. A `locate` contract on either must approve `execute` and rely on the read-only mount, or give it another way to read.
 - OpenCode's `plan` mode refuses by itself, without a request. The `permissions` (plural) form of its config was silently ignored, and the write went through: a wrong key fails open.
 - DeepSeek Harness reports every tool with the kind `other`, and its permission request has no title. A policy by kind cannot tell a read from a write there.
 - A mode is a request to code that runs inside the jail. The mounts are the only boundary that held in every case.
@@ -155,11 +156,11 @@ Median in ms of the five read-only tasks per harness. The runs of different harn
 
 | Harness | ai-jail, Node and acpx start | Adapter start | Session open | Prompt to first chunk | Whole run |
 | --- | --- | --- | --- | --- | --- |
-| OpenCode | 213 | 286 | 1717 | 2449 | 6024 |
-| Codex | 208 | 350 | 1108 | 2001 | 12528 |
-| Claude Code | 206 | 295 | 833 | 2399 | 4993 |
-| Antigravity | 215 | 101 | 1788 | 5044 | 8315 |
-| DeepSeek Harness | 215 | 898 | 57 | 3185 | 4508 |
+| OpenCode | 213 | 296 | 1724 | 2449 | 6024 |
+| Codex | 208 | 355 | 1104 | 2001 | 12528 |
+| Claude Code | 206 | 294 | 772 | 2399 | 4993 |
+| Antigravity | 215 | 103 | 1786 | 5044 | 8315 |
+| DeepSeek Harness | 215 | 903 | 53 | 3185 | 4508 |
 
 ai-jail alone adds about 17 ms (`ai-jail … -- true`, five runs). The first chunk can be a thought or a sentence before a tool call.
 
@@ -171,7 +172,7 @@ ai-jail alone adds about 17 ms (`ai-jail … -- true`, five runs). The first chu
 - `capabilities --json` works without a terminal and lists the flags, features, exit codes and known harnesses. Antigravity, Claude Code, Codex and OpenCode are known; DeepSeek Harness is not.
 - **Exit codes overlap.** ai-jail uses 3 (required grant), 4 (blocked) and 5 (backend unavailable); acpx uses 3 for a timeout and 5 for a refused permission. No run hit the ai-jail codes. The run summary helps to tell them apart: it is missing when ai-jail refuses its arguments, and its `teardown.status` is `missing`, not `complete`, when the command could not start.
 - `status --json` works without a terminal and reports `onboarding_required` as a blocker for a known harness; launching with `--clean` was not blocked.
-- `$HOME` keeps the host path, with a temporary directory behind it. **The host's `~/.gitconfig` is mounted there read-only**, so the agent sees the user's name and e-mail address; `--mask ~/.gitconfig` empties it. The live runs did not mask it. The environment is a short allow-list, but it still passes the user name and session variables.
+- `$HOME` keeps the host path, with a temporary directory behind it. **The host's `~/.gitconfig` is mounted there read-only**, so the agent sees the user's name and e-mail address; `--mask ~/.gitconfig` empties it. One run per harness was repeated with the mask and passed; the other runs did not have it. The environment is a short allow-list, but it still passes the user name and session variables.
 - With `--overlay-map`, ai-jail leaves a `.ai-jail-overlays` directory in the launch directory with a folder that a normal `rm -rf` cannot delete.
 
 ## Still open

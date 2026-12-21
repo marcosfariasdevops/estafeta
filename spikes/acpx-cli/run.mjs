@@ -192,6 +192,7 @@ const hosts = opt.hosts?.split(",") ?? h.hosts;
 const jail = [
   "--clean", "--no-save-config", "--no-status-bar", "--exec",
   "--no-toolchains", "--no-mise", "--no-agent-state", "--no-gpu", "--no-display",
+  "--mask", `${home}/.gitconfig`,
   "--no-network", ...hosts.flatMap((host) => ["--allow-host", host]),
   "--egress-log", at("out/egress.jsonl"), "--run-summary", at("out/summary.json"),
   // every workspace entry on its own: ai-jail ignores a writable map inside a read-only one
