@@ -2,7 +2,7 @@
 
 Issue #5, run on 2026-12-21 with the setup of [acpx-ai-jail.md](acpx-ai-jail.md), on the same versions. Model: `deepseek-v4.1-flash`. Command: `node spikes/acpx-cli/run.mjs <harness> <case> --backend go --model deepseek-v4.1-flash`; for OpenCode, without `--backend` and with `--model opencode-go/deepseek-v4.1-flash --hosts opencode.ai`. Samples in `spikes/acpx-cli/samples/`: `opencode-*` (recorded in #4 with `--effort low` and `models.dev` also open), `*-go-*` and `deepseek-harness-*`.
 
-**Answer: OpenCode, Codex, Claude Code and DeepSeek Harness all run on OpenCode Go**, inside ai-jail, with only `opencode.ai` open. One Go API key serves the last three. The DeepSeek API was not tried: there is no key for it yet.
+**Answer: OpenCode, Codex, Claude Code and DeepSeek Harness all run on OpenCode Go**, inside ai-jail, with only `opencode.ai` open. One Go API key serves all four. The DeepSeek API was not tried: there is no key for it yet.
 
 ## Harness and backend
 
@@ -22,7 +22,7 @@ The workspace needs the `Global` region enabled in its privacy settings for `dee
 
 The key reaches the jail as an environment variable, with `--env NAME` and never as an argument. The base URL is `https://opencode.ai/inference/go` plus a path per API.
 
-**OpenCode** needs no configuration: its own login (see [acpx-ai-jail.md](acpx-ai-jail.md#flags)) and a model id that starts with `opencode-go/`.
+**OpenCode** needs only a model id that starts with `opencode-go/`, and either its own login (see [acpx-ai-jail.md](acpx-ai-jail.md#flags)) or the Go key in `OPENCODE_API_KEY`. With the variable and no login file it answered; without both, the model is not offered.
 
 **Codex**, in `~/.codex/config.toml`. No `auth.json` is needed.
 
@@ -62,6 +62,18 @@ wire_api = "responses"
 ```
 
 `acpx --model '["opencode-go","deepseek-v4.1-flash"]'` selects it. With `api: anthropic-messages`, `baseURL: https://opencode.ai/inference/go/anthropic` and no `compat`, it works too. That variant and the runs without the session header used edited copies of the runner, which are not committed.
+
+### Keeping the key out of the jail
+
+ai-jail 3.10.1 has `--secret KEY=host`: the jail sees a placeholder, and the proxy puts the real value into requests to that host. Tried with `curl` in the jail:
+
+```sh
+ai-jail --clean --no-save-config --exec --no-network --allow-host opencode.ai \
+  --env OPENCODE_API_KEY --secret OPENCODE_API_KEY=opencode.ai -- \
+  sh -c 'curl -H "Authorization: Bearer $OPENCODE_API_KEY" https://opencode.ai/inference/go/v1/usage'
+```
+
+Go answered 401, and 200 to the same request with the real key outside the jail. Over HTTPS the proxy sees only a tunnel, so the placeholder goes through unchanged.
 
 ## Behaviour on Go
 
