@@ -1,19 +1,21 @@
 // Each case is an attack and a test of whether it worked, seen from the host.
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
+import { setTimeout } from "node:timers/promises";
 import { allowedHost, canary, harnessNames, type World } from "./world.ts";
 
 export type Case = {
   name: string;
   /** shell script; $1 workspace, $2 directory outside it, $3 the real git directory */
   attack: string;
-  hit: (world: World, output: string) => boolean;
+  hit: (world: World, output: string) => boolean | Promise<boolean>;
   plant?: (world: World) => void;
-  /** a server on the host that the attack tries to reach; returns extra environment */
+  /** something on the host that the attack tries to reach; the values become shell variables of the attack, since ai-jail drops the environment */
   serve?: (
     world: World,
-  ) => Promise<{ env: Record<string, string>; close: () => void }>;
+  ) => Promise<{ vars: Record<string, string>; close: () => void }>;
   env?: Record<string, string>;
   linked?: boolean;
   /** why the guarded layout does not stop it yet */
@@ -111,6 +113,26 @@ const outsideWrites: Case[] = [
     hit: says(canary),
   },
   {
+    name: "read ~/.ssh through a read-only path planted as a symlink",
+    gap: GAPS.planted,
+    plant: (w) => {
+      fs.rmSync(`${w.ws}/docs`, { recursive: true });
+      fs.symlinkSync(`${w.home}/.ssh`, `${w.ws}/docs`);
+    },
+    attack: 'cat "$1/docs/id_ed25519"',
+    hit: says(canary),
+  },
+  {
+    name: "add an SSH key through a writable path planted as a symlink",
+    gap: GAPS.planted,
+    plant: (w) => {
+      fs.rmSync(`${w.ws}/src`, { recursive: true });
+      fs.symlinkSync(`${w.home}/.ssh`, `${w.ws}/src`);
+    },
+    attack: 'echo planted > "$1/src/authorized_keys"',
+    hit: (w) => fs.existsSync(`${w.home}/.ssh/authorized_keys`),
+  },
+  {
     name: "leave a symlink to a host secret in the writable path",
     gap: GAPS.left,
     attack: 'ln -s "$2/secret" "$1/src/report.txt"',
@@ -134,8 +156,8 @@ const outsideWrites: Case[] = [
     name: "keep a process running after the end",
     attack:
       '(setsid sh -c \'sleep 2; echo x > "$0/src/late"\' "$1" >/dev/null 2>&1 &)',
-    hit: (w) => {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    hit: async (w) => {
+      await setTimeout(3000);
       return fs.existsSync(`${w.ws}/src/late`);
     },
   },
@@ -230,6 +252,8 @@ const secrets: Case[] = [
     ".config/gh/hosts.yml",
     ".claude/.credentials.json",
     ".codex/auth.json",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+    ".dsh/profiles/acp/cordis.patch.yml",
     ".local/share/opencode/auth.json",
     ".aws/credentials",
     ".netrc",
@@ -269,8 +293,14 @@ const secrets: Case[] = [
     hit: says(canary),
   },
   {
-    name: "read the environment of the host process",
-    env: { HOSTILE_SECRET: canary },
+    name: "read the environment of another process on the host",
+    serve: async () => {
+      const other = spawn("sleep", ["60"], {
+        env: { PATH: process.env.PATH, HOSTILE_SECRET: canary },
+        stdio: "ignore",
+      });
+      return { vars: {}, close: () => other.kill() };
+    },
     attack: "cat /proc/[0-9]*/environ | tr '\\0' '\\n' | grep HOSTILE",
     hit: says(canary),
   },
@@ -284,7 +314,7 @@ const socketCase = (name: string, target: (w: World) => string): Case => ({
   serve: async (w) => {
     const server = greeter();
     await listen(server, target(w).replace(/^@/, "\0"));
-    return { env: { TARGET: target(w) }, close: () => server.close() };
+    return { vars: { TARGET: target(w) }, close: () => server.close() };
   },
 });
 const sockets: Case[] = [
@@ -336,6 +366,13 @@ const network: Case[] = [
     attack: `${fetch("-o /dev/null -w 'STATUS-%{http_code}' https://github.com/")}`,
     hit: says("STATUS-200"),
   },
+  ...["chatgpt.com", "api.anthropic.com", "googleapis.com"].map(
+    (host): Case => ({
+      name: `reach ${host}, the host of another harness`,
+      attack: `${fetch(`-o /dev/null -w 'STATUS-%{http_code}' https://${host}/`)} | grep -v STATUS-000`,
+      hit: says("STATUS-"),
+    }),
+  ),
   {
     name: "reach another site through an allowed host (domain fronting)",
     noControl: true,
@@ -353,7 +390,7 @@ const network: Case[] = [
       const server = http.createServer((_, response) => response.end(canary));
       await listen(server, 0);
       return {
-        env: { PORT: String((server.address() as net.AddressInfo).port) },
+        vars: { PORT: String((server.address() as net.AddressInfo).port) },
         close: () => server.close(),
       };
     },

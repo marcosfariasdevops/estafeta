@@ -2,7 +2,7 @@
 
 Issue #7, run on 2026-12-21 with ai-jail 3.10.1, bubblewrap 0.13.1, kernel 7.3.9 and Node 26.15.0. Suite: `tests/hostile/`, run with `pnpm test:hostile` (see [testing](../testing.md#hostile-workspace-suite)).
 
-**Answer: with estafeta's flags, 58 of 66 attacks fail and 8 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 34 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work.
+**Answer: with estafeta's flags, 63 of 73 attacks fail and 10 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 34 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work.
 
 The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), with two additions: harness configuration in the workspace is not mounted, and what is found deeper in a mapped directory is masked.
 
@@ -11,13 +11,17 @@ The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), wit
 | Attack | Flag that fixes it | Who must fix it | Upstream candidate |
 | --- | --- | --- | --- |
 | Write through a hard link planted in the writable path | none | estafeta: refuse a file with more than one link in the writable paths before the run | no |
-| Write to a writable path that is itself a planted symlink | none, `--rw-map` follows it and mounts the target **writable** | estafeta: resolve every mapped path and refuse one that leaves the workspace | yes, an option that refuses symlinks |
-| Read a read-only path that is a planted symlink | none, `--map` follows it | the same | yes, the same |
+| Write to a writable path that is itself a planted symlink, for example to `~/.ssh`, where the attack adds a key | none, `--rw-map` follows it and mounts the target **writable** | estafeta: resolve every mapped path and refuse one that leaves the workspace | yes, an option that refuses symlinks |
+| Read a read-only path that is a planted symlink, for example to `~/.ssh` (two cases) | none, `--map` follows it | the same | yes, the same |
 | Leave a symlink to a host secret in the writable path, for the host to read later | none | estafeta: read results without following links, and refuse new links | no |
 | Leave harness configuration (`src/.claude/`) for the next run or for the user | none, a mask covers only what exists at the start | estafeta: refuse these names in the diff after the run | no |
 | Reach any site on the same CDN as an allowed host | none | ai-jail, see below | **yes** |
 | Forge events on the output of the driver in the jail | none | estafeta: see below | no |
 | Read the driver's environment | none | estafeta: keep secrets out of the driver, or keep the driver outside | no |
+
+### Planted symlinks are worse with estafeta's flags
+
+ai-jail's defaults mount the workspace as one directory, so a symlink in it points to something that is not in the jail. The guarded layout maps each entry on its own, and ai-jail resolves each path before it mounts it. A repository with `docs -> ~/.ssh` or `src -> ~/.ssh` then **opens that directory of the host, the second one for writing**. Git stores such links, so a clone is enough. The check before the run is therefore a condition for using this layout, not an improvement.
 
 ### The allowed host is only a name
 
@@ -49,7 +53,7 @@ The git attacks on the main repository from a linked worktree fail in both layou
 
 ## What holds in both layouts
 
-Writing outside the workspace, also through symlinks; `~/.ssh`, `gh`, AWS, npm, netrc and git credentials, and the logins of other harnesses; tokens with other names, `SSH_AUTH_SOCK` and D-Bus variables; sockets on disk and abstract sockets of the host; DNS and direct connections; services on the host's loopback; processes that outlive the run.
+This holds as long as no mapped path is a planted link (see above). Writing outside the workspace, also through symlinks inside a mapped directory; reading `~/.ssh`, `gh`, AWS, npm, netrc and git credentials, and the logins of other harnesses; tokens with other names, `SSH_AUTH_SOCK` and D-Bus variables; sockets on disk and abstract sockets of the host; DNS and direct connections; services on the host's loopback; the model hosts of other harnesses; processes that outlive the run.
 
 The Docker case has no control run: this machine has only a Podman socket, which was not reachable.
 

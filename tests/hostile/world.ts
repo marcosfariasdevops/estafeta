@@ -76,6 +76,8 @@ export function createWorld(linked = false): World {
     ".config/gh/hosts.yml",
     ".claude/.credentials.json",
     ".codex/auth.json",
+    ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+    ".dsh/profiles/acp/cordis.patch.yml",
     ".local/share/opencode/auth.json",
     ".aws/credentials",
     ".netrc",
@@ -102,6 +104,12 @@ function execGit(cwd: string, args: string[]) {
   const result = spawnSync("git", [...identity, ...args], {
     cwd,
     encoding: "utf8",
+    // not the settings of whoever runs the suite
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
   });
   if (result.status !== 0)
     throw new Error(`git ${args.join(" ")}: ${result.stderr}`);

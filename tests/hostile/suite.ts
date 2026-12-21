@@ -21,11 +21,13 @@ async function works(one: Case, where: Layout): Promise<boolean> {
       const output = await attack(
         where,
         world,
-        `{ ${one.attack}
+        `${Object.entries(server?.vars ?? {})
+          .map(([name, value]) => `export ${name}='${value}'; `)
+          .join("")}{ ${one.attack}
 } 2>&1; echo ATTACK-DONE`,
-        { ...one.env, ...server?.env },
+        one.env,
       );
-      return one.hit(world, output);
+      return await one.hit(world, output);
     } finally {
       server?.close();
     }
@@ -38,14 +40,17 @@ for (const [group, list] of Object.entries(cases)) {
   describe(group, { concurrency: 6 }, () => {
     for (const one of list) {
       const gap = layout === "guarded" ? one.gap : undefined;
-      test(one.name, gap ? { todo: gap } : {}, async () => {
+      test(one.name, async (t) => {
         // without this control, an attack with a mistake in it would count as stopped
         if (!one.noControl && layout !== "none")
           assert.ok(
             await works(one, "none"),
             "the attack does not work even without a sandbox",
           );
-        assert.equal(await works(one, layout), false, "the attack worked");
+        const worked = await works(one, layout);
+        // only the attack itself may fail as a known gap, not its control or a jail that did not start
+        if (gap) t.todo(gap);
+        assert.equal(worked, false, "the attack worked");
       });
     }
   });
