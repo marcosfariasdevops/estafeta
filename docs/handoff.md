@@ -8,9 +8,9 @@ A public, Apache-2.0, TypeScript tool that hands **contracts** (never free promp
 
 ## Where to start
 
-1. [#1](https://github.com/marcosfariasdevops/estafeta/issues/1): apply the repo-standard rulesets and hooks. It changes repository settings, so the owner runs or approves it. Until then `dev` is unprotected; do not push to it directly anyway.
-2. [#2](https://github.com/marcosfariasdevops/estafeta/issues/2) and [#3](https://github.com/marcosfariasdevops/estafeta/issues/3): package skeleton, gate, architecture and glossary.
-3. Milestone 2 (spikes) before any product code: the stack in ADR 0001 is chosen from docs only. Nothing has been installed or run.
+1. Forge setup (#1) is complete. Start the package skeleton (#2), architecture (#3) and telemetry ADR (#20).
+2. Land #20 before collecting live spike samples. Pin tested versions and record which adapters expose individual model calls.
+3. Use the spike evidence for the sandbox and billing ADRs before building the executor.
 
 Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 
@@ -18,11 +18,20 @@ Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 
 | # | Milestone | Issues |
 | --- | --- | --- |
-| 1 | [Bootstrap](https://github.com/marcosfariasdevops/estafeta/milestone/1) | #1 rulesets and hooks, #2 TypeScript skeleton, #3 architecture and glossary |
-| 2 | [Runtime spike: acpx inside ai-jail](https://github.com/marcosfariasdevops/estafeta/milestone/2) | #4 acpx CLI × five harnesses, #5 harness × backend, #6 embedded `acpx/runtime`, #7 hostile-workspace suite, #8 ADR sandbox strategy, #9 ADR backends and billing |
+| 1 | [Bootstrap](https://github.com/marcosfariasdevops/estafeta/milestone/1) | #1 rulesets and hooks, #2 TypeScript skeleton, #3 architecture and glossary, #20 telemetry ADR |
+| 2 | [Runtime spike: acpx inside ai-jail](https://github.com/marcosfariasdevops/estafeta/milestone/2) | #4 acpx CLI × five harnesses, #5 harness × backend, #6 embedded `acpx/runtime`, #7 hostile-workspace suite, #8 ADR sandbox strategy, #9 ADR backends and billing, #21 estimator spike |
 | 3 | [Profiles and contracts](https://github.com/marcosfariasdevops/estafeta/milestone/3) | #10 profile schema, #11 contract schemas, #12 `validate` and `profiles` |
-| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server |
+| 6 | [Telemetry, pricing and token estimation](https://github.com/marcosfariasdevops/estafeta/milestone/6) | #22 recorder, #23 pricing, #24 estimators. Start #22 after #2 and #20. |
+| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics |
 | 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit |
+| 7 | [Bench and compare](https://github.com/marcosfariasdevops/estafeta/milestone/7) | #25 locate suite, #26 report, #30 metered spending ceiling. Start after locate; #27 extends the suite after #19. |
+
+The milestone numbers are identifiers. The locate benchmark can proceed alongside implement. #27 belongs to milestone 5 and requires both #19 and #25.
+
+- CLI and MCP require caller authorization before any metered session, including fallback.
+- Locate verifies target membership and quoted lines. Raw failure output requires explicit opt-in.
+- Implement starts with a clean worktree and index. #19 defines terminal review outcomes and commit eligibility. Dependency scheduling is deferred to batches.
+- Reports distinguish measured session duration from unknown model time. Benchmarks match each reference location once and disclose any last-call spending overrun.
 
 Later milestones, not published yet. Plan them once milestone 2 has answers:
 
