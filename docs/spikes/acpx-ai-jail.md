@@ -1,0 +1,155 @@
+# Spike: the acpx CLI inside ai-jail
+
+Issue #4, run on 2026-12-21. Scripts and samples: [spikes/acpx-cli](../../spikes/acpx-cli/README.md).
+
+**Answer: it works for OpenCode, Codex and Claude Code.** All three run without a terminal, with only their login copied into a per-run state directory, with one or two hosts open, and with clean NDJSON on stdout. Antigravity and DeepSeek Harness start inside the jail and fail for lack of a login; their live cases are still to run.
+
+Two results change the design:
+
+1. **acpx's permission policy does not stop writes by default.** With `{"defaultAction":"deny"}`, all three harnesses wrote a file and sent no permission request. Each needs its own mode set first (see [Permissions](#permissions)).
+2. **ai-jail ignores a writable map inside a read-only one.** A read-only workspace with writable paths needs one map per entry (see [Workspace](#workspace)).
+
+## Versions
+
+| Tool | Version |
+| --- | --- |
+| Kernel, bubblewrap | 7.3.9-300.fc45, 0.13.1 |
+| Node | 26.15.0 |
+| ai-jail | 3.10.1 |
+| acpx | 0.27.1 |
+| codex-acp, with its own Codex | 2.16.1, `@openai/codex` ^0.178.0 |
+| claude-agent-acp, with its own SDK | 0.119.0, `@anthropic-ai/claude-agent-sdk` 0.3.353 |
+| OpenCode | 2.5.1 |
+| Antigravity CLI (`agy acp`) | 1.6.1 |
+| DeepSeek Harness | 0.3.0-rc.4 |
+
+The Codex and Claude adapters bring their own harness. The `codex` and `claude` commands on the host are not used.
+
+Models: `gpt-5.6-luna` (effort `low`), `haiku` (Claude Haiku 5.5) and `opencode-go/deepseek-v4.1-flash` (effort `low`).
+
+## Results
+
+| Behaviour | OpenCode | Codex | Claude Code | Antigravity | DeepSeek Harness |
+| --- | --- | --- | --- | --- | --- |
+| Starts without a terminal, no onboarding or prompt | pass | pass | pass | pass | pass |
+| stdout holds only NDJSON | pass | pass | pass | pass | pass |
+| Runs with only the login in a per-run state directory | pass | pass | pass | not tried | not tried |
+| `--model` | pass | pass | pass | not tried | not tried |
+| Effort option | pass, `effort` | pass, `reasoning_effort` | pass, `effort` (on `sonnet`) | not tried | not tried |
+| Usage at the end of the turn | pass | pass | pass | not tried | not tried |
+| Lists and calls an MCP server from `--mcp-config` | pass | pass | pass | not tried | not tried |
+| acpx policy refuses a write, harness defaults | **fail** | **fail** | **fail** | not tried | not tried |
+| acpx policy refuses a write, after setting the harness's mode | pass, exit 5 | pass, exit 5 | pass, exit 5 | not tried | not tried |
+| Read-only mount refuses a write | pass | pass | pass | not tried | not tried |
+| Only the model hosts open | pass | pass | pass | not tried | not tried |
+| Two runs at once, each with its own copy of the login | pass | pass | pass | not tried | not tried |
+| Without a login | exit 1, see below | exit 1, `-32000` | exit 1, `-32000` | exit 1, `-32000` | exit 1, `-32603` |
+| `--timeout` | exit 3 | exit 3 | exit 3 | not tried | not tried |
+
+OpenCode without a login still offers its free models, so the run fails only because the requested model is missing (`-32603`). The error text of DeepSeek Harness names the missing `DEEPSEEK_API_KEY`.
+
+## Flags
+
+For every harness:
+
+```text
+--clean --no-save-config --no-status-bar --exec
+--no-toolchains --no-mise --no-agent-state --no-gpu --no-display
+--no-network --allow-host <model host> --egress-log <file> --run-summary <file>
+--map <Node> --map <acpx and adapters> --rw-map <run state>:<state directory> --rw-map <acpx config>:~/.acpx
+```
+
+| Harness | Hosts | State directory | Login it needs | Extra map |
+| --- | --- | --- | --- | --- |
+| OpenCode | `opencode.ai` | `~/.local/share/opencode` | what `opencode auth export` prints, loaded with `opencode auth import` | the OpenCode package |
+| Codex | `chatgpt.com` | `~/.codex` | `auth.json` | none |
+| Claude Code | `api.anthropic.com` | `~/.claude` | `.credentials.json` | none |
+| Antigravity | not known; it tried `play.googleapis.com` | `~/.gemini` | not known | the `agy` binary |
+| DeepSeek Harness | not known | `~/.dsh` | `DEEPSEEK_API_KEY` | none |
+
+`--allow-host` includes subdomains. OpenCode also fetched its catalogue from `models.opencode.ai`. `models.dev` was allowed and never used.
+
+Refused hosts that did no harm: `*.oaiusercontent.com` (Codex), `mcp-proxy.anthropic.com` and `http-intake.logs.us5.datadoghq.com` (Claude Code).
+
+## Workspace
+
+Probes with plain shell commands (`jail-probes.sh`):
+
+| Layout | Workspace | `.git` | Writable `src/` | Scratch over `target/` |
+| --- | --- | --- | --- | --- |
+| Launch in the workspace | writable | writable, hooks and config included | yes | no |
+| The same with `--protect-git-metadata` | writable | only hooks and config are protected | yes | no |
+| Launch in an empty directory, `--map` the workspace | read-only | read-only | no | no |
+| The same plus `--rw-map` inside it | read-only | read-only | **ignored, with a warning** | **ignored, with a warning** |
+| Launch in an empty directory, one map per entry | read-only | read-only, cannot be renamed | yes | yes |
+
+The last layout is the one that works, and all live runs used it. Its limits:
+
+- Every sibling of a writable path must be listed, at each level down to that path. An entry created on the host after the start is not visible.
+- The workspace root is the jail's own temporary directory. A new file there seems to succeed and disappears at the end, and `git status` inside the jail does not see entries that were not mapped. The agent can report a file that does not exist.
+- A writable path must exist before the run.
+
+**Linked worktrees.** Without `--worktree`, git does not work in one. With it, the whole common `.git` of the main repository becomes writable **on the host**, hooks and config included; a jailed agent could plant a hook that runs outside. The README's flag table says so, but its "Useful options" section says the metadata is read-only. Adding `--map <main repository>/.git` makes all of it read-only. estafeta's own workflow uses linked worktrees, so ADR 0002 must cover this.
+
+A second sandbox does not fix the layout: `bwrap` cannot run inside the jail (`Failed to make / slave: Operation not permitted`), and ai-jail refuses to start inside another user namespace, because `bwrap` no longer looks owned by root.
+
+## Network
+
+- Direct connections fail: there is no DNS outside the proxy.
+- Without a terminal and with `--clean`, no host answers by default, also with `--harness <name>`. The model hosts of a known harness are opened only by a saved profile.
+- Toolchains, on by default, open `registry.npmjs.org`, `github.com` and `pypi.org`. `--no-network --allow-host HOST` closes them again, also with toolchains on.
+- `--egress-log` writes one line per connection with host, bytes, duration and verdict.
+
+## Permissions
+
+Default modes: Claude Code `auto`, Codex `agent`, OpenCode `build`. In these modes the harness approves its own writes and acpx never sees a request. Codex even runs its own automatic reviewer, which shows up as a tool call named "Guardian Review" and adds about 3 s per command.
+
+| Harness | Setting that sends writes to acpx | Refused write | Reads |
+| --- | --- | --- | --- |
+| Claude Code | `--config-option mode=default` | the agent is told and finishes its turn, exit 5 | no request |
+| Codex | `--config-option mode=read-only` or `workspace-write` | the turn ends, exit 5 | a shell command asks first, even to read a file |
+| OpenCode | `OPENCODE_CONFIG_CONTENT={"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}` | the turn ends, exit 5 | no request |
+
+- For Codex, a policy that approves only `read` and `search` blocks `head README.md`, because its kind is `execute`. A `locate` contract on Codex must approve `execute` and rely on the read-only mount, or give it another way to read.
+- OpenCode's `plan` mode refuses by itself, without a request. The `permissions` (plural) form of its config was silently ignored, and the write went through: a wrong key fails open.
+- A mode is a request to code that runs inside the jail. The mounts are the only boundary that held in every case.
+
+## Login and token refresh
+
+The copy of the login is enough: no harness needed other files, and the host's logins still worked after more than 50 runs. **A token refresh inside a copy was not tested.** Codex and Claude Code store a refresh token, and if the provider replaces it on use, a refresh in the copy would log the host out. The runs were made while the access tokens had hours left. Until this is known, the executor should refuse a login that expires during the run.
+
+## Events, for ADR 0004
+
+| Question | OpenCode | Codex | Claude Code |
+| --- | --- | --- | --- |
+| Usage fields | input, output, cache read, reasoning, total | input, output, cache read, cache write, reasoning, total | input, output, cache read, cache write, total |
+| Input includes cache | no | no | no |
+| Output includes reasoning | **no** | yes | no reasoning count |
+| Usage per model | no | yes, in `_meta.quota.model_usage` | yes, and it lists a hidden `haiku` call that the total leaves out |
+| Cost | `0` | none | a price in USD, although the plan is flat |
+| Plan usage | none | `quota/status_update`: percent used per window | `quota/status_update`: percent used per window |
+| Model call boundaries | none | `usage_update` during the turn, no start | `usage_update` during the turn, no start |
+
+- The field sums were checked against the reported total: `input + cache read + cache write + output` for Codex and Claude Code, and the same plus reasoning for OpenCode.
+- To follow ADR 0004, input is the sum of input, cache read and cache write, and OpenCode's output needs its reasoning added.
+- Usage arrives once, with the end of the turn. A run that times out reports none, so its usage is `unknown`.
+- Model time stays `unknown` for all three: nothing marks the start of a model call.
+- No event has a timestamp. The samples hold the arrival time.
+- Tool calls have an id, a kind, a first event and a final status, so tool time can be measured. Claude Code and OpenCode also send `pending` first.
+- The plan percentage has a resolution of about 1 %, too coarse for one small run.
+- No rate limit occurred, so its shape is not known.
+
+## Other ai-jail facts, for #8 and #13
+
+- The exit code of the command passes through. One warning about a missing `.ai-jail` file goes to stderr on every run.
+- `--run-summary` gives duration, exit kind and signal, CPU time, peak memory, egress totals and the processes left at the end. No run left a process behind, timeouts included.
+- `--rlimit nofile=256 --rlimit cpu=5 --cpus 0-1` were all applied. Limits are per process.
+- `status --json` works without a terminal and reports `onboarding_required` as a blocker for a known harness; launching with `--clean` was not blocked.
+- `$HOME` keeps the host path, with an empty temporary directory behind it. The environment is a short allow-list, but it still passes the user name and session variables.
+- With `--overlay-map`, ai-jail leaves a `.ai-jail-overlays` directory in the launch directory with a folder that a normal `rm -rf` cannot delete.
+
+## Still open
+
+- Antigravity: needs a login on the host.
+- DeepSeek Harness: needs an API key, shared with #5.
+- Token refresh in a copied login, and a rate limit.
