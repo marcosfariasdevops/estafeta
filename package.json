@@ -30,7 +30,8 @@
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
     "pretest": "pnpm run build",
-    "test": "node --test \"tests/**/*.test.ts\""
+    "test": "node --test \"tests/**/*.test.ts\"",
+    "test:hostile": "node --test --test-reporter=spec tests/hostile/suite.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
