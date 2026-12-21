@@ -24,14 +24,14 @@ Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 | 6 | [Telemetry, pricing and token estimation](https://github.com/marcosfariasdevops/estafeta/milestone/6) | #22 recorder, #23 pricing, #24 estimators. Start #22 after #2 and #20. |
 | 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics |
 | 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit |
-| 7 | [Bench and compare](https://github.com/marcosfariasdevops/estafeta/milestone/7) | #25 locate suite, #26 report, #30 metered spending ceiling. Start after locate; #27 extends the suite after #19. |
+| 7 | [Bench and compare](https://github.com/marcosfariasdevops/estafeta/milestone/7) | #25 locate suite, #26 report, #30 metered spending ceiling. Start after locate. |
 
-The milestone numbers are identifiers. The locate benchmark can proceed alongside implement. #27 belongs to milestone 5 and requires both #19 and #25.
+The milestone numbers are identifiers. The locate benchmark can proceed alongside implement. #27 (implement bench fixtures) has no milestone: it requires #19 and #25, so it starts from `dev` after milestones 5 and 7 merge.
 
-- CLI and MCP require caller authorization before any metered session, including fallback.
+- The executor (#13) requires caller authorization before any metered session, including fallback and review. Over MCP, the person who registers the server must also start it with `--allow-metered`.
 - Locate verifies target membership and quoted lines. Raw failure output requires explicit opt-in.
-- Implement starts with a clean worktree and index. #19 defines terminal review outcomes and commit eligibility. Dependency scheduling is deferred to batches.
-- Reports distinguish measured session duration from unknown model time. Benchmarks match each reference location once and disclose any last-call spending overrun.
+- Implement starts with a clean worktree and index, on a branch the caller created. The diff guard covers git-ignored files; a check writes build output only to `scratch` paths. `next-profile` runs one extra attempt after `max_attempts`. estafeta commits outside the jail with git hooks disabled. #11 defines the terminal statuses and #19 decides commit eligibility. Dependency scheduling is deferred to batches.
+- Reports distinguish measured session duration from unknown model time. Estimated input tokens are a lower bound. Benchmarks match each reference location once, check the spending ceiling before each run and disclose any overrun by the last run.
 
 Later milestones, not published yet. Plan them once milestone 2 has answers:
 
