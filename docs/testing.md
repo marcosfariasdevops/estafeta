@@ -17,7 +17,7 @@ python3 scripts/check/standard.py
 sh scripts/check/gate.sh
 ```
 
-Hooks in `scripts/hooks/` run the equivalent fast checks on commit and push. `git push --no-verify` bypasses hooks, not CI.
+Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
 
 ## Stack gate
 

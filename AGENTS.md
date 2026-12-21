@@ -26,6 +26,6 @@ Shared instructions for every coding agent in this repository.
 
 ## Project
 
-- estafeta is a TypeScript tool that runs scoped contracts on coding agents over ACP (acpx) inside ai-jail. Read `docs/handoff.md` and `docs/adr/0001-stack-and-scope.md` before starting.
+- estafeta is a TypeScript tool that runs scoped contracts on coding agents over ACP (acpx) inside ai-jail. Read `docs/handoff.md`, `docs/architecture.md` and `docs/adr/0001-stack-and-scope.md` before starting.
 - Spike and ADR issues come before product code; record tested versions of acpx, adapters, harnesses and ai-jail.
 - Never vendor or copy ai-jail (GPL-3.0) code; call it as an external binary.

@@ -1,6 +1,6 @@
 # Architecture
 
-The vocabulary and the layers of estafeta. Issues, code and documents use these terms with these meanings. This is the target design: [handoff.md](handoff.md) says what exists and what comes next, and the [ADRs](adr/) hold the decisions.
+The vocabulary and the layers of estafeta. Issues, code and documents use these terms with these meanings. This is the target design, not what exists today: the GitHub issues and milestones hold the live status, [handoff.md](handoff.md) the context behind them, and the [ADRs](adr/) the decisions.
 
 ## Layers
 
