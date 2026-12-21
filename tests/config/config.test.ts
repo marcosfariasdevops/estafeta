@@ -60,6 +60,14 @@ test("the file comes from the user's configuration, and an error names it", () =
     );
     process.env.ESTAFETA_CONFIG = join(dir, "other.toml");
     assert.throws(() => loadConfig(), /other\.toml: ENOENT/);
+    process.env.ESTAFETA_CONFIG = "other.toml";
+    assert.throws(() => loadConfig(), /must be an absolute path/);
+    process.env.ESTAFETA_CONFIG = join(dir, "key.json");
+    writeFileSync(join(dir, "key.json"), "sk-short");
+    assert.throws(
+      () => loadConfig(),
+      (error: Error) => !error.message.includes("sk-short"),
+    );
   } finally {
     process.env = saved;
     rmSync(dir, { recursive: true });
@@ -117,7 +125,13 @@ test("a harness only gets a backend it can use", () => {
   });
   const at = "profiles.a.backend";
   assert.deepEqual(problems(using("deepseek-harness", "go")), []);
-  assert.deepEqual(problems(using("opencode", "go")), []);
+  const opencode = (model: string) => ({
+    backends: { go },
+    profiles: { a: { harness: "opencode", model, backend: "go" } },
+  });
+  assert.deepEqual(problems(opencode("opencode-go/m")), []);
+  // the model id decides who pays, so it cannot borrow the billing of Go
+  refused(opencode("opencode/m"), at, /starts with "opencode-go\/"/);
   assert.deepEqual(problems(using("codex", "codex")), []);
   refused(using("deepseek-harness"), at, /is required/);
   refused(using("codex", "go"), at, /openai-responses/);
@@ -176,11 +190,84 @@ test("a backend with contradicting or unsafe fields is refused", () => {
 });
 
 test("a key pasted by mistake is refused without being shown", () => {
-  const key = "sk-not-a-real-key";
-  const { key_env: _, ...rest } = go;
-  const [found = ""] = problems({ backends: { b: { ...rest, key_env: key } } });
-  assert.match(found, /name of an environment variable/);
-  assert.ok(!found.includes(key));
+  for (const key of [
+    "sk-not-a-real-key",
+    "gsk_notreal",
+    "hf_notreal",
+    "AIzaNotReal",
+    "ghp_notreal",
+    "sk_live_notreal",
+  ]) {
+    const server = (change: object) => ({ mcp: { m: change } });
+    const using = (change: object) => ({
+      profiles: { a: { ...profile, ...change } },
+    });
+    for (const config of [
+      { backends: { b: { ...go, key_env: key } } },
+      { backends: { b: { ...go, headers: { x: key } } } },
+      server({ command: "x", env: [key] }),
+      server({ command: "x", args: ["--key", key] }),
+      server({ command: `x --key=${key}` }),
+      server({ url: `https://m.example/${key}` }),
+      server({ url: `https://m.example/?k=${key}` }),
+      using({ backend: key }),
+      using({ sandbox: key }),
+      using({ mcp: [key] }),
+      using({ fallbacks: [key] }),
+      { tiers: { fast: key } },
+    ]) {
+      const found = problems(config).join("\n");
+      assert.notEqual(found, "", JSON.stringify(config));
+      assert.ok(!found.includes(key), found);
+    }
+  }
+});
+
+test("a header that carries a login is refused", () => {
+  const header = (name: string, text = "x") =>
+    problems({ backends: { b: { ...go, headers: { [name]: text } } } });
+  for (const name of [
+    "X-Auth",
+    "X-Auth-Key",
+    "X-Key",
+    "X-Authorization",
+    "X-Access-Key",
+    "Ocp-Apim-Subscription-Key",
+    "Cookie",
+  ])
+    assert.match(header(name).join(), /looks like a secret/, name);
+  assert.match(header("User-Agent", "Bearer abc").join(), /like a secret/);
+  assert.match(header("x-id", "0123456789abcdef01234567").join(), /secret/);
+  assert.deepEqual(header("User-Agent", "estafeta/1.0"), []);
+  assert.deepEqual(header("x-opencode-session", "{run_id}"), []);
+});
+
+test("an ordinary MCP server is not mistaken for a secret", () => {
+  const server = {
+    command: "npx",
+    args: ["-y", "@modelcontextprotocol/server-filesystem", "--task-id", "a"],
+    env: ["DOCS_TOKEN"],
+  };
+  assert.deepEqual(problems({ mcp: { files: server } }), []);
+});
+
+test("a wrong name or a missing choice says what to do", () => {
+  refused(
+    { profiles: { "a b": profile } },
+    "profiles.a b",
+    /the name must be /,
+  );
+  refused({ mcp: { a: {} } }, "mcp.a", /exactly one of: command, url/);
+  refused(
+    { mcp: { a: { command: "x", url: "https://m.example" } } },
+    "mcp.a",
+    /exactly one of: command, url/,
+  );
+  refused(
+    { skill_rules: [{ model: "m" }] },
+    "skill_rules[0]",
+    /at least one of: available, active/,
+  );
 });
 
 test("an MCP server is a command or a URL, and hosts are exact", () => {

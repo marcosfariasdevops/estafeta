@@ -241,9 +241,9 @@
           "$ref": "#/$defs/protocols"
         },
         "key_env": {
-          "description": "the name of an environment variable, never its value",
+          "description": "the name of an environment variable in capitals, never its value",
           "type": "string",
-          "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+          "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
         },
         "billing": {
           "title": "Billing",
@@ -323,15 +323,15 @@
           "type": "array",
           "uniqueItems": true,
           "items": {
-            "description": "the name of an environment variable, never its value",
+            "description": "the name of an environment variable in capitals, never its value",
             "type": "string",
-            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$"
+            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
           }
         },
         "url": {
-          "description": "an https URL without user",
+          "description": "an https URL without user or query",
           "type": "string",
-          "pattern": "^https://[^\\s@\\p{Cc}\\p{Zl}\\p{Zp}]+$"
+          "pattern": "^https://[^\\s@?#\\p{Cc}\\p{Zl}\\p{Zp}]+$"
         }
       },
       "oneOf": [
