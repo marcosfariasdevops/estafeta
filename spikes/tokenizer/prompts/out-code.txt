@@ -1,0 +1,1 @@
+Write a TypeScript function that groups an array of orders by customer and sums their totals, and five unit tests for it with node:test. Do not use tools: put the code in the answer.

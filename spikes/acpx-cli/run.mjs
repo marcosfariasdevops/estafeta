@@ -16,6 +16,7 @@ const { values: opt, positionals } = parseArgs({
     model: { type: "string" },
     effort: { type: "string" },
     hosts: { type: "string" },
+    prompt: { type: "string" }, // file with a prompt that replaces the one of the case
     timeout: { type: "string", default: "120" },
     approve: { type: "boolean", default: false }, // approve every permission request
     backend: { type: "string" }, // "go": OpenCode Go with an API key instead of the harness's own login
@@ -144,7 +145,7 @@ const cases = {
 };
 const go = opt.backend === "go" ? goBackends[harness] : undefined;
 const h = go ? { ...harnesses[harness], ...go, hosts: ["opencode.ai"], env: [go.key] } : harnesses[harness];
-const c = cases[name];
+const c = opt.prompt && cases[name] ? { ...cases[name], prompt: fs.readFileSync(opt.prompt, "utf8") } : cases[name];
 if (!h || !c || (opt.backend && !go)) {
   console.error(`usage: node run.mjs <${Object.keys(harnesses).join("|")}> <${Object.keys(cases).join("|")}>`);
   process.exit(2);
