@@ -51,6 +51,7 @@
     "required": ["status"]
   },
   "then": {
+    "description": "a run that succeeded has no error",
     "not": {
       "required": ["error"]
     }

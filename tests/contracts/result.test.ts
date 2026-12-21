@@ -67,9 +67,37 @@ test("a commit needs success and an approved or skipped review", () => {
   const change = (value: object) => () =>
     validateResult("implement", { ...implement, ...value });
   change({ review: { outcome: "skipped" } })();
+  const { commit: _, ...none } = implement;
+  for (const outcome of ["changes", "unclear", "not_run"])
+    assert.throws(
+      () => validateResult("implement", { ...none, review: { outcome } }),
+      /review\.outcome/,
+    );
   assert.throws(change({ status: "check_failed" }), /status/);
   for (const outcome of ["changes", "unclear", "not_run"])
     assert.throws(change({ review: { outcome } }), /review\.outcome/);
+});
+
+test("a success has no error, and says so", () => {
+  const error = { code: "timeout", message: "" };
+  assert.throws(
+    () => validateResult("locate", { ...locate, error }),
+    /a run that succeeded has no error/,
+  );
+  validateResult("locate", { ...locate, status: "timed_out", error });
+});
+
+test("a huge result is refused quickly", () => {
+  const start = performance.now();
+  assert.throws(
+    () =>
+      validateResult("locate", {
+        ...locate,
+        locations: Array(100_000).fill({}),
+      }),
+    (error) => error instanceof Error && error.message.length < 500,
+  );
+  assert.ok(performance.now() - start < 1000);
 });
 
 test("an observation needs evidence when it is measured, and has bounds", () => {
