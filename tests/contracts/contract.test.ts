@@ -116,7 +116,13 @@ test("a missing, unknown or misplaced field is refused", () => {
 });
 
 test("a contract cannot grant itself billing or privacy", () => {
-  for (const key of ["allow_metered", "billing", "allow", "providers"])
+  for (const key of [
+    "allow_metered",
+    "billing",
+    "allow",
+    "privacy",
+    "providers",
+  ])
     refused({ ...implement, [key]: true }, key, /unknown field/);
 });
 

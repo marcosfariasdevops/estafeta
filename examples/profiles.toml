@@ -53,6 +53,15 @@ fast-reader = "daily"
 memory_mb = 4096
 tasks = 256
 
+# Which providers may receive the code. Every rule that matches applies.
+[privacy.work]
+paths = ["~/work"]
+remotes = ["github.com/acme/*"]
+allow = ["openai"]
+
+[privacy.default]
+deny = ["google"]
+
 [[skill_rules]]
 model = "deepseek-*"
 kinds = ["implement"]

@@ -92,6 +92,32 @@ function findConflicts(config: Config): Problem[] {
           `names the profile "${fallback}", which does not exist`,
         );
   }
+  const providers = new Set([
+    "deepseek",
+    ...Object.values(harnesses).flatMap(({ login }) => login?.provider ?? []),
+    ...Object.keys(backends).flatMap(
+      (name) => findService(config, name)?.provider ?? [],
+    ),
+  ]);
+  providers.delete("unknown");
+  for (const [name, rule] of Object.entries(config.privacy ?? {})) {
+    const key = `privacy.${name}`;
+    if (name === "default" && (rule.paths || rule.remotes))
+      add(
+        key,
+        "covers every repository without a rule; remove paths and remotes",
+      );
+    if (name !== "default" && !rule.paths && !rule.remotes)
+      add(key, "matches nothing; add paths or remotes");
+    // a typing error in a name would silently let the code out
+    for (const field of ["allow", "deny"] as const)
+      for (const [i, provider] of (rule[field] ?? []).entries())
+        if (!providers.has(provider))
+          add(
+            `${key}.${field}[${i}]`,
+            `"${provider}" is not a provider; known: ${[...providers].sort().join(", ")}`,
+          );
+  }
   problems.push(...cycles(profiles));
   return problems;
 }
