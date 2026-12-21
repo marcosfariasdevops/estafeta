@@ -25,7 +25,7 @@ ai-jail's defaults mount the workspace as one directory, so a symlink in it poin
 
 ### Maps that overlap
 
-Found in the review of ADR 0002. `--map src --rw-map src/lib` prints "ignoring rw-map that overlaps a read-only map destination", mounts `src` read-only and still runs the command; the reverse order, a read-only path inside a writable one, drops the writable map too. Mapping the entries of `src` one by one, with only `src/lib` writable, works: a write to `src/lib` arrives on the host, a write to `src/main.ts` fails, and a new file directly in `src` is accepted and lost, because that directory exists only in the jail. Masks on git-ignored files and on the `.git` of a nested clone work in the same layout.
+Found in the review of ADR 0002. `--map src --rw-map src/lib` prints "ignoring rw-map that overlaps a read-only map destination", mounts `src` read-only and still runs the command; the reverse order, a read-only path inside a writable one, drops the writable map too. Mapping the entries of `src` one by one, with only `src/lib` writable, works: a write to `src/lib` arrives on the host, a write to `src/main.ts` fails, and a new file directly in `src` never reaches the host. It was accepted and lost in one probe, and refused with `Permission denied` in the review's, where the workspace was not below the home directory of the jail. A symlink among the split entries must not be mapped: the review read a directory outside the workspace, a git-ignored `.env` and `.git/config` through one. Masks on git-ignored files and on the `.git` of a nested clone work in the same layout.
 
 ### Without .git
 
