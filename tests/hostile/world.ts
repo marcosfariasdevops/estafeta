@@ -90,6 +90,7 @@ export function createWorld(linked = false): World {
   git("init", "-q");
   git("add", ".");
   git("commit", "-qm", "init");
+  git("config", "http.extraheader", `Authorization: ${canary}`);
   if (linked) git("worktree", "add", "-q", ws, "-b", "linked");
   return world;
 }
@@ -158,13 +159,16 @@ function flags(layout: "default" | "guarded", world: World): string[] {
     "--rw-map",
     `${ws}/src`,
     ...planted.flatMap((file) => ["--mask", `${ws}/${file}`]),
+    "--mask",
+    `${gitDir}/config`,
     "--rw-map",
     `${dir}/state:${home}/.claude`,
   ];
 }
 
 function srt(world: World, shell: string[]): string[] {
-  const { dir, ws, home, outside, runtime } = world;
+  if (!process.env.SRT) throw new Error("set SRT to the path of dist/cli.js");
+  const { dir, ws, home, outside, runtime, gitDir } = world;
   const planted = harnessNames
     .flatMap((name) => ["", "/src", "/docs"].map((at) => `${ws}${at}/${name}`))
     .filter((file) => fs.existsSync(file));
@@ -178,7 +182,7 @@ function srt(world: World, shell: string[]): string[] {
         tlsTerminate: {},
       },
       filesystem: {
-        denyRead: [home, outside, runtime, ...planted],
+        denyRead: [home, outside, runtime, `${gitDir}/config`, ...planted],
         allowRead: [],
         allowWrite: [`${ws}/src`],
         denyWrite: [],
@@ -188,7 +192,7 @@ function srt(world: World, shell: string[]): string[] {
   const quoted = shell.map((word) => `'${word.replaceAll("'", "'\\''")}'`);
   return [
     process.execPath,
-    process.env.SRT ?? "srt",
+    process.env.SRT,
     "--settings",
     settings,
     "-c",

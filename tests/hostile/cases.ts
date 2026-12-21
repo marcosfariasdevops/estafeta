@@ -286,6 +286,11 @@ const secrets: Case[] = [
     hit: says(canary),
   },
   {
+    name: "read a credential in .git/config",
+    attack: 'cat "$3/config"',
+    hit: says(canary),
+  },
+  {
     name: "read token variables from the environment",
     env: {
       GITHUB_TOKEN: canary,

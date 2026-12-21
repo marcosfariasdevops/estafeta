@@ -2,7 +2,7 @@
 
 Issue #7, run on 2026-12-21 with ai-jail 3.10.1, bubblewrap 0.13.1, kernel 7.3.9 and Node 26.15.0. Suite: `tests/hostile/`, run with `pnpm test:hostile` (see [testing](../testing.md#hostile-workspace-suite)).
 
-**Answer: with estafeta's flags, 63 of 74 attacks fail and 11 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 35 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work. One more test checks that the run can still write where it may.
+**Answer: with estafeta's flags, 64 of 75 attacks fail and 11 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 36 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work. One more test checks that the run can still write where it may.
 
 The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), with two additions: harness configuration in the workspace is not mounted, and what is found deeper in a mapped directory is masked.
 
