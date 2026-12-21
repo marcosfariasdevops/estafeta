@@ -1,0 +1,10 @@
+{
+  "name": "estafeta-spike-tokenizer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
+    "gpt-tokenizer": "4.1.2",
+    "js-tiktoken": "1.0.21"
+  }
+}
