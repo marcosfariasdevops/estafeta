@@ -14,7 +14,7 @@ Issue #21, run on 2026-12-21. Scripts, prompts and samples: [spikes/tokenizer](.
 
 Five input texts (English prose, code, JSON, Portuguese prose, a diff) and five answers per model. For Claude and Gemini, the factor used on a text came from the other four, so the error is not measured on the text that set it; the table's factor is rounded from all of them. The last row is the fixed rule of three characters per token, with the range of the means over the five models and the worst text of all. The output errors compare the visible answer with the output without reasoning.
 
-**The estimate covers only the text estafeta can see, so it is a lower bound for both input and output.** The hidden part is large; see below.
+**The estimate covers only the text estafeta can see, so it is a lower bound for the input, and for the output when the harness does not stream its reasoning.** The hidden part is large; see below.
 
 ## Versions
 
@@ -60,7 +60,7 @@ A task with tools makes several calls, so its input is mostly this overhead time
 
 Therefore:
 
-- Count the answer, and the thought chunks where the harness sends them. Mark the result `estimated` with the estimator and its version, and as a lower bound.
+- Count the answer, and the thought chunks where the harness sends them. Mark the result `estimated` with the estimator and its version, and as a lower bound when the harness does not stream the reasoning (ADR 0004).
 - Do not present an input estimate as the input of the run. Report the visible prompt as a lower bound, or leave input `unknown`.
 
 ## When an estimate is needed
