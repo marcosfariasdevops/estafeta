@@ -51,4 +51,6 @@ jobs:
           python3 scripts/check/docs.py
           sh scripts/check/lint.sh
           python3 scripts/check/standard.py
-          sh scripts/check/gate.sh
+      # its own step, so dependencies and tests never see GH_TOKEN
+      - name: Stack gate
+        run: sh scripts/check/gate.sh
