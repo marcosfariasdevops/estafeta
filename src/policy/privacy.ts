@@ -141,22 +141,34 @@ function inside(path: string, parent: string): boolean {
  * within one part of the path, `**` does not.
  */
 function covers(glob: string, text: string): boolean {
-  const pattern = glob
-    .split(/(\*\*\/|\*\*|\*|\?)/)
-    .map((part) =>
-      part === "**/"
-        ? "(.*/)?"
-        : part === "**"
-          ? ".*"
-          : part === "*"
-            ? "[^/]*"
-            : part === "?"
-              ? "[^/]"
-              : part.replace(/[\\^$.|+()[\]{}]/g, "\\$&"),
-    )
-    .join("");
-  return new RegExp(`^${pattern}(/.*)?$`, "s").test(
-    glob === "/" ? `/${text}` : text,
+  // the places in the text that the glob can have reached so far; not a
+  // regular expression, because many wildcards would make one very slow
+  let places = new Set([0]);
+  for (const part of glob.split(/(\*\*\/|\*\*|\*|\?)/).filter(Boolean)) {
+    if (part === "*" || part === "**") {
+      // a set also visits what is added on the way
+      for (const at of places)
+        if (at < text.length && (part === "**" || text[at] !== "/"))
+          places.add(at + 1);
+      continue;
+    }
+    const next = new Set<number>();
+    if (part === "**/") {
+      for (const at of places) next.add(at);
+      for (let at = Math.min(...places) + 1; at <= text.length; at++)
+        if (text[at - 1] === "/") next.add(at);
+    } else
+      for (const at of places)
+        if (
+          part === "?"
+            ? text[at] && text[at] !== "/"
+            : text.startsWith(part, at)
+        )
+          next.add(at + part.length);
+    places = next;
+  }
+  return [...places].some(
+    (at) => at === text.length || text[at] === "/" || text[at - 1] === "/",
   );
 }
 
