@@ -123,12 +123,13 @@ function findConflicts(contract: Contract): Problem[] {
   if (contract.kind === "locate")
     for (const [i, target] of contract.targets.entries()) {
       const start = resolve(cwd, beforeGlob(target));
+      const wild = start !== resolve(cwd, target);
       const key = `targets[${i}]`;
       if (denied(start)) problems.push({ key, message: "is also in deny" });
       else if (
         !read
           .map((path) => resolve(cwd, path))
-          .some((path) => inside(start, path) || inside(path, start))
+          .some((path) => inside(start, path) || (wild && inside(path, start)))
       )
         problems.push({ key, message: "is outside read" });
     }

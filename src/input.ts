@@ -15,8 +15,12 @@ export function readInput(file: string): unknown {
     return format === ".toml" ? parseToml(text) : JSON.parse(text);
   } catch (error) {
     // the TOML parser adds an excerpt on the lines after the first
-    const [reason = ""] = String((error as Error).message).split("\n");
-    const { line, column } = error as Partial<TomlError>;
-    throw fail(line ? `line ${line}, column ${column}: ${reason}` : reason);
+    const { message, line, column } = error as Error & Partial<TomlError>;
+    const [first = ""] = message.split("\n");
+    throw fail(
+      line
+        ? `line ${line}, column ${column}: ${first}`
+        : message.replace(/\p{Cc}+/gu, " ").slice(0, 300),
+    );
   }
 }

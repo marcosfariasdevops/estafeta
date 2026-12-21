@@ -132,6 +132,7 @@
   "allOf": [
     {
       "if": {
+        "type": "object",
         "properties": {
           "status": {
             "const": "succeeded"
@@ -148,6 +149,7 @@
     },
     {
       "if": {
+        "type": "object",
         "properties": {
           "status": {
             "const": "succeeded"
@@ -169,6 +171,7 @@
     },
     {
       "if": {
+        "type": "object",
         "required": ["commit"]
       },
       "then": {
