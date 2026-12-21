@@ -33,7 +33,7 @@ async function run(name: string, prompts: string[]) {
       let context: number | undefined;
       const tools = new Set<string>();
       usage = undefined;
-      // the workspace is read-only and holds nothing of value, so reads of a skill file may pass
+      // allows every request, shell commands included: throwaway workspace, own prompts and skills only
       const turn = runtime.startTurn({ handle, text, mode: "prompt", requestId: `${name}-${i}`, timeoutMs: 90_000, onPermissionRequest: async () => ({ outcome: "allow_once" }) });
       for await (const event of turn.events) {
         if (event.type === "text_delta" && event.stream !== "thought") answer += event.text;
@@ -67,6 +67,8 @@ const steps: Record<string, string[]> = {
 };
 for (const sigil of ["/", "$", "@"]) {
   steps[`native${sigil}`] = [`${sigil}spike-home ${sums[0]}`, sums[1] ?? ""];
+  steps[`planted${sigil}`] = [`${sigil}spike-planted ${sums[0]}`];
+  steps[`middle${sigil}`] = [`${sums[0]} ${sigil}spike-quiet`];
   steps[`quiet${sigil}`] = [`${sigil}spike-quiet ${sums[0]}`, sums[1] ?? ""]; // its description never matches, so only the name can load it
 }
 for (const name of config.steps) await run(name, steps[name] ?? []);

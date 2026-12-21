@@ -223,3 +223,13 @@
 {"run":"quiet","harness":"deepseek-harness","ms":20943,"step":"quiet@","what":"turn","turn":0,"status":"completed","answer":"4","length":1,"markers":[],"tools":[],"context":6325}
 {"run":"quiet","harness":"deepseek-harness","ms":22914,"step":"quiet@","what":"turn","turn":1,"status":"completed","answer":"6","length":1,"markers":[],"tools":[],"context":6351}
 {"run":"quiet","harness":"deepseek-harness","ms":22914,"step":"quiet@","what":"commands","spike":[],"count":0}
+{"run":"full","harness":"codex","ms":6290,"step":"planted$","what":"turn","turn":0,"status":"completed","answer":"I’m using the `spike-planted` skill as requested.4  \nMARKER-PLANTED","length":67,"markers":["MARKER-PLANTED"],"tools":[],"context":11051,"usage":{"totalTokens":11051,"inputTokens":2529,"cachedReadTokens":8448,"cachedWriteTokens":0,"outputTokens":74,"thoughtTokens":40}}
+{"run":"full","harness":"codex","ms":6291,"step":"planted$","what":"commands","spike":["$spike-planted","$spike-home"],"count":19}
+{"run":"quiet","harness":"codex","ms":6724,"step":"middle$","what":"turn","turn":0,"status":"completed","answer":"4\nMARKER-QUIET","length":14,"markers":["MARKER-QUIET"],"tools":[],"context":10983,"usage":{"totalTokens":10983,"inputTokens":2440,"cachedReadTokens":8448,"cachedWriteTokens":0,"outputTokens":95,"thoughtTokens":82}}
+{"run":"quiet","harness":"codex","ms":6724,"step":"middle$","what":"commands","spike":["$spike-quiet"],"count":18}
+{"run":"quiet","harness":"claude","ms":4887,"step":"middle/","what":"turn","turn":0,"status":"completed","answer":"4","length":1,"markers":[],"tools":[],"context":19583,"usage":{"inputTokens":2,"outputTokens":87,"cachedReadTokens":11903,"cachedWriteTokens":7591,"totalTokens":19583}}
+{"run":"quiet","harness":"claude","ms":4887,"step":"middle/","what":"commands","spike":["spike-quiet"],"count":45}
+{"run":"quiet","harness":"opencode","ms":8909,"step":"middle/","what":"turn","turn":0,"status":"completed","answer":"4\nMARKER-QUIET","length":14,"markers":["MARKER-QUIET"],"tools":["other: skill","undefined: undefined"],"context":5307,"usage":{"inputTokens":5199,"outputTokens":49,"totalTokens":10450,"thoughtTokens":184,"cachedReadTokens":5018}}
+{"run":"quiet","harness":"opencode","ms":8909,"step":"middle/","what":"commands","spike":["spike-quiet"],"count":9}
+{"run":"quiet","harness":"deepseek-harness","ms":4538,"step":"middle/","what":"turn","turn":0,"status":"completed","answer":"4\n\nMARKER-QUIET","length":15,"markers":["MARKER-QUIET"],"tools":[],"context":6441}
+{"run":"quiet","harness":"deepseek-harness","ms":4538,"step":"middle/","what":"commands","spike":[],"count":0}

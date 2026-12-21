@@ -2,24 +2,24 @@
 
 Issue #34, run on 2026-12-21 over ACP inside ai-jail, with the `acpx/runtime` driver from #6. Scripts and records: [spikes/skills](../../spikes/skills/README.md).
 
-**Answer: all five load a skill from a read-only directory in the private `$HOME`, and all five activate it by name from an ACP prompt.** The name works only with the harness's own sign. A skill planted in the workspace also loads on all five, unless its directory is not mounted.
+**Answer: all five load a skill from a read-only directory in the private `$HOME`, and all five activate it by name from an ACP prompt.** The name works only with the harness's own sign. A skill planted in the workspace is listed on all five and can be loaded there, unless its directory is not mounted.
 
-Versions: acpx 0.27.1, ai-jail 3.10.1, codex-acp 2.16.1 (Codex 0.178.0), claude-agent-acp 0.119.0 (SDK 0.3.353), OpenCode 2.5.1, Antigravity CLI 1.6.1, DeepSeek Harness 0.3.0-rc.4. Models: `gpt-5.6-luna`, `haiku`, `gemini-4-hydrogen`, and `deepseek-v4.1-flash` on OpenCode Go for the last two harnesses.
+Versions: acpx 0.27.1, ai-jail 3.10.1, codex-acp 2.16.1 (Codex 0.178.0), claude-agent-acp 0.119.0 (SDK 0.3.353), OpenCode 2.5.1, Antigravity CLI 1.6.1, DeepSeek Harness 0.3.0-rc.4. Models: `gpt-5.6-luna`, `haiku`, `gemini-4-hydrogen`, and `deepseek-v4.1-flash` on OpenCode Go for OpenCode and DeepSeek Harness.
 
 ## Results
 
 | Harness | Listed from | Activated by | Lasts for the next turn | Planted skill loads | Blocked when not mounted | Inline text |
 | --- | --- | --- | --- | --- | --- | --- |
 | OpenCode | `~/.agents/skills` | `/name`, or `@name` through a tool call | yes | yes, `.agents/skills` | yes | works |
-| Codex | `~/.agents/skills` | `$name` | yes | yes, `.agents/skills` | yes | works |
+| Codex | `~/.agents/skills` | `$name` | yes | yes, `.agents/skills`, when named | yes | works |
 | Claude Code | `~/.claude/skills`, **only with `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1`** | `/name` | yes | yes, `.claude/skills` | yes | works |
 | Antigravity | `~/.agents/skills` | `/name`, the model then reads the file | yes | yes, `.agents/skills` | yes | works |
 | DeepSeek Harness | `~/.agents/skills` | `/name` | yes | yes, `.agents/skills` | yes | works |
 
-"Activated by" comes from the `quiet` skill, whose description matches no question: without its name, no harness loaded it. The sign must come first in the prompt. "Inline text" is the body of the skill at the start of the prompt, on a harness without the skill.
+"Activated by" comes from the `quiet` skill, whose description matches no question: without its name, no harness loaded it. **Put it first in the prompt:** after the question, `/name` did nothing on Claude Code. It still worked on OpenCode, Codex and DeepSeek Harness; Antigravity was not tried. "Inline text" is the body of the skill at the start of the prompt, on a harness without the skill.
 
 - **The wrong sign fails without an error.** Codex answered "I'm using the `spike-quiet` skill as requested" to `/spike-quiet` and to `@spike-quiet`, and did not follow it. The executor must know the sign and must not trust the claim.
-- All five have a native activation, so inline text is a fallback only. It is also the only way that needs no mount, and it costs the least.
+- All five have a native activation, so inline text is a fallback only. It is also the only way that needs no mount.
 - A new session starts without the skill. A fix round in the same session keeps it; one in a new session must activate it again. Long sessions, where the harness compacts the context, were not tested.
 
 ## Installed is not used
@@ -35,7 +35,7 @@ OpenCode and DeepSeek Harness also loaded the skill for sums when asked for a pr
 
 ## Claude Code needs two things
 
-1. acpx tells Claude Code to read only project and local settings, so skills in `~/.claude` do not load, while **a planted one in the workspace does**. `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` in the environment of the acpx process adds the user's. In the jail this is the private `$HOME`, not the host's.
+1. acpx tells Claude Code to read only project and local settings, so skills in `~/.claude` are not listed, while **a planted one in the workspace is**. `ACPX_CLAUDE_INCLUDE_USER_SETTINGS=1` in the environment of the acpx process adds the user's. In the jail this is the private `$HOME`, not the host's.
 2. ai-jail drops a writable map that contains a read-only one. With skills mounted at `~/.claude/skills`, the state directory cannot be one writable map: Claude Code then had no login. Map the login file on its own instead; the rest of `~/.claude` is the jail's own and disappears. If Claude Code must renew its login in that layout, it may fail to replace the mounted file; not tested.
 
 ## Adding and excluding directories
@@ -64,7 +64,7 @@ Reported input of the first turn (for DeepSeek Harness, the context size), with 
 | Antigravity | 12,285 | 12,318 | 24,981 |
 | DeepSeek Harness | 6,119 | 6,321 | 6,441 |
 
-Listing costs little. Activation is cheap when the harness puts the text into the prompt. Antigravity spends a second model call to read the file, so it doubles the input of a short task. The same happens on every harness when the model decides by itself to load a skill.
+Listing costs little. Activation is cheap when the harness puts the text into the prompt. Antigravity spends a second model call to read the file, so it doubles the input of a short task. OpenCode and Claude Code did the same when the model decided by itself to load a skill.
 
 ## A real skill: ponytail on DeepSeek
 
