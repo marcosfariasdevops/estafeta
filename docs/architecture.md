@@ -119,7 +119,7 @@ The service that serves the model to the harness and bills it, for example the D
 How a backend charges:
 
 - `free`: no charge.
-- `flat`: a subscription with usage limits.
+- `flat`: a subscription with usage limits. When it can overflow into paid usage, or this is not known, it needs the same authorization as `metered`.
 - `metered`: a price per token. It needs the caller's authorization, which a contract cannot grant.
 
 #### Skill delivery

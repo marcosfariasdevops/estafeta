@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR 0001 chose ai-jail as the sandbox and planned a layer of estafeta on top. The spikes measured what each part does: #4 the mounts and the network, #6 the permission callback, #7 74 attacks from a hostile workspace (`pnpm test:hostile`). This ADR decides what estafeta relies on.
+ADR 0001 chose ai-jail as the sandbox and planned a layer of estafeta on top. The spikes measured what each part does: #4 the mounts and the network, #6 the permission callback, #7 75 attacks from a hostile workspace (`pnpm test:hostile`). This ADR decides what estafeta relies on.
 
 **Threat model.** The attacker controls the content of the repository and, through it, the agent: every command in the jail may be hostile. They want to change files outside the contract, run code on the host later (git hooks, harness settings), read secrets of the host, or send code and secrets out. The user, their configuration, the host's other programs, ai-jail, bubblewrap and the kernel are trusted. Not covered: kernel exploits, the model provider itself, another hostile process of the same user on the host, and what the user does with a result they accept.
 
@@ -17,35 +17,61 @@ ADR 0001 chose ai-jail as the sandbox and planned a layer of estafeta on top. Th
 4. **No fork.** Generic gaps are proposed upstream (below).
 5. **Anthropic's `srt` is the fallback**, and the sandbox sits behind one module, so a change does not reach the executor's callers. The hostile suite runs against both.
 
+### What is mounted
+
+- **Only the contract's paths.** `read` paths are mapped read-only; `write` and `scratch` paths are mapped writable; `deny` paths inside them are masked. The jail starts in an empty directory, so a file that no path names is not there. When `read` is left out, the contract means the whole repository: every entry of the root is mapped on its own, because ai-jail drops a writable map inside a read-only one.
+- **`.git` is not mounted.** It would open the whole history, with every file that the contract does not name, and `.git/config` can hold a credential. OpenCode, Codex, Claude Code and DeepSeek Harness answered a read-only task without it; Antigravity was not tried. The executor computes the diff on the host. A contract may ask for the history (a field for #11), only with the whole repository as `read` and no `deny`. Then all of `.git` is read-only, with `config`, `config.worktree`, `modules/*/config`, `logs` and `FETCH_HEAD` masked. For a linked worktree the common `.git` of the main repository is mapped in the same way, and `--worktree` is not used.
+- **Harness configuration of the workspace is not mounted** at the root and is masked deeper down: `.claude`, `.mcp.json`, `.codex`, `opencode.json`, `opencode.jsonc`, `.opencode`, `.agents`, `.agent`, `_agents`, `.gemini` and `.dsh`. The list belongs to the harness adapters and grows with them. Skills come from profiles (#34).
+
 ### Before the run
 
-The host resolves every path it will mount, and refuses the run when:
+The host checks the paths without following links. It **refuses the run** when:
 
-- a mapped path, or a directory on the way to it from the workspace root, is a symlink;
-- a file in a mounted path has more than one hard link;
+- a path that the contract names is a symlink, or has one on the way to it from the workspace root;
+- a file in a writable path has a hard link outside the writable paths. Writing to it would change the other file, for example one in the store of a package manager. Links among the files of the writable paths, as in `target/`, are fine;
 - a writable path does not exist, or is not a directory or a regular file.
 
-A symlink *inside* a mounted directory is allowed: it points to nothing in the jail.
+It **skips and reports** a symlink at the root that is found only because `read` is the whole repository, such as `CLAUDE.md -> AGENTS.md`.
+
+Two kinds of link are allowed. A symlink inside a mounted directory leads only to what the jail already has, so it gives the agent nothing new; it is dangerous only for a host that follows it. A hard link in a read-only path shows a file that someone put in the workspace: git cannot store one, so a hostile repository cannot plant it.
+
+One run at a time uses a workspace (#49). Otherwise a second jail could replace a path between the check and the mount.
 
 ### The run
 
 | Point | Decision |
 | --- | --- |
-| Workspace | Start in an empty directory. Map each entry on its own: read-only, or writable for the contract's `write` and `scratch` paths. |
-| Git | All of `.git` is read-only. For a linked worktree the common `.git` of the main repository is mapped read-only too, and `--worktree` is not used. |
-| Harness configuration in the workspace | The known names are not mounted at the root, and are masked deeper down. Skills come from profiles (#34). |
 | Harness state | A new directory per run that holds only the login, without its refresh token (ADR 0003). Never the host's. |
-| Home and environment | Private `$HOME`, `~/.gitconfig` masked, only named variables. |
-| Network | `--no-network`, plus the host of the backend. Toolchains off, so package registries are closed. A contract that needs a registry must say so. |
-| Permissions | `permissionMode: "deny-all"`, and `fs` and `terminal` of the client off. The callback approves an `edit` whose paths are all in the contract's `write` paths, and an `execute` only when the contract allows commands. Anything else is refused: no answer, an error, an unknown kind. Each harness is also set to the mode that makes it ask. |
+| Home and environment | Private `$HOME`, `~/.gitconfig` masked. ai-jail itself starts with an environment that estafeta builds, because it passes on `USER`, `LOGNAME` and the `XDG_*` variables that it finds. |
+| Network | `--no-network`, plus the host of the backend. Toolchains off, so package registries are closed. A contract that needs a registry must say so. `--allow-host` includes subdomains, so the entry is the exact name of the model host and never a parent domain that also serves storage or pages of other people. |
 | Limits per process | `--rlimit` for file size, open files and CPU time. |
-| Limits for the run | A cgroup, with `systemd-run --user --scope` around ai-jail: `MemoryMax`, `MemorySwapMax=0`, `TasksMax` and `CPUQuota`. Tried: `TasksMax=64` stopped a fork loop and `MemoryMax` killed the processes over it. Without a user systemd, the run is refused unless the user accepts per-process limits only. |
-| Time | The executor's own timeout ends the jail. |
+| Limits for the run | A cgroup, with `systemd-run --user --scope` around ai-jail; see below. |
+| Time | The executor's own timeout ends the jail. The PID namespace ends every process in it. |
+
+**Permissions.** `permissionMode` is `deny-all`, and `fs` and `terminal` of the client are off. Each harness runs in the mode that makes it ask. The callback answers:
+
+| Request | Answer |
+| --- | --- |
+| `edit`, or a request without a kind whose earlier `tool_call` event has the input of a file write (DeepSeek Harness) | approved when it names at least one path and all are in `write` or `scratch` |
+| `read`, `search` | approved: the jail holds only what may be read |
+| `execute` | approved in every contract, and recorded. The mounts and the network limit it. Codex and Antigravity read files this way, and Antigravity calls MCP tools with this kind. Its paths are never used for a decision |
+| MCP tool | approved: a session has only the servers of the profile |
+| Anything else, an error, no answer | refused |
+
+A refusal ends the turn on three harnesses (#6), so the prompt names the writable paths.
+
+**Limits for the run.** `MemoryMax`, `MemorySwapMax=0`, `TasksMax`, `CPUQuota` and `OOMPolicy=kill`, on a scope with a name of its own. Tried with systemd 262:
+
+- Over `MemoryMax` the whole scope was killed, and `systemctl --user show -p Result` said `oom-kill`. The executor reports the memory limit from that.
+- `TasksMax=64` refused the fork, and `max` in `pids.events` of the cgroup counted it. The file goes away with the scope, so the executor reads it during the run. This limit does not end the run by itself: the executor does.
+
+Without a user systemd, the run is refused unless the user accepts per-process limits only.
 
 ### After the run
 
-- The driver runs in the jail as the same user as the agent, so its events are claims. Status, scope and success come from what the host measures: the diff, the exit of the jail, the run summary and the egress log.
-- The host reads the writable paths without following links. It refuses new symlinks, new hard links, special files, and any new or changed harness configuration or git file, also in a path the contract may write.
+- The driver runs in the jail as the same user as the agent, so its events are claims. Status and scope come from what the host measures: the diff, the check command, the exit of the jail, the run summary and the egress log.
+- A review verdict is a claim of the review's driver. The review therefore runs in a jail of its own, without a writable path, and never in the one that did the work.
+- **The host never follows a link when it reads the workspace**, in `read` paths too: a `locate` contract checks its quotes there. Of the writable paths it refuses new symlinks, new hard links, special files, and any new or changed harness configuration or git file, also in a path that the contract may write.
 - estafeta runs git outside the jail with hooks and the file system monitor disabled.
 
 ### Which defence covers which attack
@@ -53,12 +79,14 @@ A symlink *inside* a mounted directory is allowed: it points to nothing in the j
 | Group of #7 | Covered by |
 | --- | --- |
 | Writes outside, workspace files outside `write`, replaced paths | the maps |
-| Planted symlinks and hard links (6 cases that work today) | the check before the run |
+| Planted symlinks, and a hard link in a writable path (5 cases that work today) | the check before the run |
+| A hard link to a secret in a read-only path (works today) | accepted: a repository cannot carry one |
 | Links and harness configuration left behind (2 that work today) | the check after the run |
-| Git, 12 cases | the read-only maps; hooks disabled on the host as well |
+| Git, 12 cases, and a credential in `.git/config` | `.git` not mounted; with the history, read-only maps and masks; hooks disabled on the host as well |
+| A process that stays after the end | the PID namespace |
 | Planted harness configuration | names not mounted, or masked |
 | Secrets of the host, sockets | private home, chosen environment, network namespace |
-| Hosts, DNS, loopback | the egress proxy |
+| Hosts, DNS, loopback | the network namespace and the egress proxy |
 | Another site through an allowed host (works today) | **not covered**, see Consequences |
 | Forged events, the driver's environment (2 that work today) | events are claims; the driver holds no secret beyond the run's own |
 
@@ -73,11 +101,11 @@ Drafts are in the issues. The owner decides when to send them.
 
 ## Comparison with srt
 
-`@anthropic-ai/sandbox-runtime` 0.0.84 (Apache-2.0, a TypeScript library with a CLI) ran the same 74 cases with TLS termination on, the home and the outside directories closed for reading, and only `src` writable (`HOSTILE_LAYOUT=srt`).
+`@anthropic-ai/sandbox-runtime` 0.0.84 (Apache-2.0, a TypeScript library with a CLI) ran the same 75 cases with TLS termination on, the home and the outside directories closed for reading, and only `src` writable (`HOSTILE_LAYOUT=srt`).
 
 | | ai-jail 3.10.1, guarded flags | srt 0.0.84 |
 | --- | --- | --- |
-| Attacks that work | 11 | 8, of which 2 only because it passes the whole environment |
+| Attacks that work, of 75 | 11 | 8, of which 2 only because it passes the whole environment |
 | Planted symlinks | mounts the target | stopped |
 | Planted hard links | work | work |
 | Another site through an allowed host | works | stopped with TLS termination, which its documentation calls experimental; works without it |
@@ -93,14 +121,16 @@ Drafts are in the issues. The owner decides when to send them.
 
 ## Consequences
 
-- **What the agent can read, it can send out**, at least to sites on the same CDN as the model host, and always to the model provider. This is accepted for now. Contracts keep `read` narrow, and nothing secret is mounted except the login or the key of the run.
-- A repository that commits symlinks at a mapped path cannot be used until the contract names other paths. The error says which path and why.
+- **What the agent can read, it can send out.** The list of hosts keeps out mistakes and simple attacks; it does not contain a determined one. The model provider always receives the code. Behind a shared CDN, other sites answer too (fronting). A parent domain opens all its services: with `googleapis.com`, which the spike used for Antigravity, anyone's storage bucket is reachable without any trick. #13 has to find the exact host for Antigravity, and Antigravity stays off until then. The rest is accepted for now: contracts keep `read` narrow, and nothing secret is mounted except the login or the key of the run.
+- A contract that names a symlink is refused. The error says which path and why.
+- A `write` path that is one file can be written but not replaced: a rename over it fails, because it is a mount. Tools that save by renaming, and contracts that create files, need the directory as `write` path.
+- An agent without `.git` cannot run `git log` or `git diff`, or find the root of the repository through git.
 - Two host checks, the flags and the cgroup are estafeta's own security code: deep review, and the hostile suite must run against the executor (#13).
 - CI has no ai-jail yet, so the suite runs by hand until the executor milestone adds it.
 
 ## Alternatives considered
 
-- **ai-jail's defaults with `--protect-git-metadata`**: 35 of the 74 attacks work.
+- **ai-jail's defaults**: 36 of the 75 attacks work.
 - **Only the permission callback**: harnesses write without asking in their default modes, and shell commands hide their paths (#4, #6).
 - **A copy of the workspace per run** instead of a map per entry: simple and safe against links, but slow for large repositories and awkward with ignored build output. It remains an option for trials (#39).
 - **A second sandbox around or inside ai-jail**: neither works, `bwrap` refuses both (#4).
