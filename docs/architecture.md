@@ -101,7 +101,7 @@ A result carries a run status, and an `implement` result also the outcome of its
 
 ## Profiles
 
-The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.config` by default); `ESTAFETA_CONFIG` replaces the path. It is never read from a workspace, and a contract cannot include its directory in the scope. The schema is [`schemas/config.schema.json`](../schemas/config.schema.json), a complete example [`examples/profiles.toml`](../examples/profiles.toml).
+The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.config` by default); `ESTAFETA_CONFIG` replaces it with another absolute path. It is never read from a workspace, and a contract cannot include its directory in the scope. The schema is [`schemas/config.schema.json`](../schemas/config.schema.json), a complete example [`examples/profiles.toml`](../examples/profiles.toml).
 
 | Table | Holds |
 | --- | --- |
@@ -113,12 +113,14 @@ The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.confi
 | `privacy.<name>` | which providers may receive the code of which repositories; see [privacy.md](privacy.md) |
 | `skill_rules` | globs for `model`, `backend` and `harness`, a list of `kinds`, and the skills to add |
 
+Keys stay in environment variables, which the configuration names in capitals. Values that look like a key are refused in headers and MCP servers. This finds common mistakes, not every secret.
+
 Resolving a profile for a session kind (`locate`, `implement` or `review`) gives one session and its fallbacks:
 
 - **Billing.** Each session says how it is billed and whether it needs the caller's authorization: always for `metered`, and for `flat` unless `overflow` is `refuse`. Resolution only reports this; the executor enforces it. For a harness's own login the billing follows from the kind of login. A login that is missing, or that estafeta does not recognize, counts as `metered`.
 - **Fallbacks.** Each fallback is followed by its own fallbacks, and no profile appears twice. A cycle is an error.
-- **Skills.** Every rule that matches applies on top of the profile. `exclude` wins over `active`, and `active` over `available`. The glob for `model` also matches the part after the last `/`, so `deepseek-*` covers `opencode-go/deepseek-v4.1-flash`.
-- **Endpoint.** The harness takes the first protocol it knows among those of the backend. OpenCode reaches its own services without one, and Antigravity uses only its login.
+- **Skills.** Every rule that matches applies on top of the profile. A review session gets neither the skills of the profile nor those of a rule without `kinds`, only those of rules that name `review`. `exclude` wins over `active`, and `active` over `available`. The glob for `model` also matches the part after the last `/`, so `deepseek-*` covers `opencode-go/deepseek-v4.1-flash`.
+- **Endpoint.** The harness takes the first protocol it knows among those of the backend. OpenCode reaches its own services without one, and with a backend its model must start with `opencode-go/`, and Antigravity uses only its login.
 
 ## Glossary
 

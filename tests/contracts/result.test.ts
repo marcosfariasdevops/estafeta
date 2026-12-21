@@ -137,6 +137,10 @@ test("a token count has a source, and an unknown one has no value", () => {
   input({ value: 0, sources: ["reported"] });
   input({ value: 9, sources: ["reported", "estimated"], lower_bound: true });
   assert.throws(() => input({ value: 9 }), /sources: is required/);
+  assert.throws(
+    () => input({ value: 9, sources: "reported" }),
+    /sources: must be array/,
+  );
   assert.throws(() => input({ sources: ["reported"] }), /value: is required/);
   assert.throws(
     () => input({ value: 0, sources: ["unknown"] }),

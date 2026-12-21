@@ -20,7 +20,11 @@ export function readInput(file: string): unknown {
     throw fail(
       line
         ? `line ${line}, column ${column}: ${first}`
-        : message.replace(/\p{Cc}+/gu, " ").slice(0, 300),
+        : message
+            // the JSON parser quotes the file, which can hold a key
+            .replace(/, (\.\.\.)?"[\s\S]*/, "")
+            .replace(/\p{Cc}+/gu, " ")
+            .slice(0, 300),
     );
   }
 }

@@ -49,7 +49,11 @@ function findConflicts(config: Config): Problem[] {
     if (backend.billing !== "free" && !backend.key_env)
       add(`${key}.key_env`, "is required: the variable that holds the key");
     for (const [header, text] of Object.entries(backend.headers ?? {})) {
-      if (/^(proxy-)?authorization$|cookie|api-?key|token|secret/i.test(header))
+      if (
+        /auth|cookie|key|token|secret|passw|credential/i.test(header) ||
+        holdsSecret(text) ||
+        /[\w+/=-]{24,}/.test(text)
+      )
         add(
           `${key}.headers.${header}`,
           "looks like a secret; put the key in the variable that key_env names",
@@ -59,14 +63,23 @@ function findConflicts(config: Config): Problem[] {
     }
   }
 
+  for (const [name, server] of Object.entries(config.mcp ?? {}))
+    for (const [field, text] of [
+      ["command", server.command ?? ""],
+      ...(server.args ?? []).map((arg, i) => [`args[${i}]`, arg]),
+      ["url", server.url ?? ""],
+    ] as [string, string][])
+      if (holdsSecret(text))
+        add(
+          `mcp.${name}.${field}`,
+          "looks like a secret; name its environment variable in env",
+        );
+
   for (const [name, target] of Object.entries(tiers)) {
     if (Object.hasOwn(profiles, name))
       add(`tiers.${name}`, "is also the name of a profile; rename one");
     if (!Object.hasOwn(profiles, target))
-      add(
-        `tiers.${name}`,
-        `names the profile "${target}", which does not exist`,
-      );
+      add(`tiers.${name}`, "names a profile that does not exist");
   }
 
   for (const [name, profile] of Object.entries(profiles)) {
@@ -75,22 +88,16 @@ function findConflicts(config: Config): Problem[] {
     if (backend) add(`${key}.backend`, backend);
     for (const [i, server] of (profile.mcp ?? []).entries())
       if (!Object.hasOwn(config.mcp ?? {}, server))
-        add(`${key}.mcp[${i}]`, `names "${server}", which is not in mcp`);
+        add(`${key}.mcp[${i}]`, "names a server that is not in mcp");
     if (
       profile.sandbox &&
       profile.sandbox !== "default" &&
       !Object.hasOwn(config.sandbox ?? {}, profile.sandbox)
     )
-      add(
-        `${key}.sandbox`,
-        `names "${profile.sandbox}", which is not in sandbox`,
-      );
+      add(`${key}.sandbox`, "names a policy that is not in sandbox");
     for (const [i, fallback] of (profile.fallbacks ?? []).entries())
       if (!Object.hasOwn(profiles, fallback))
-        add(
-          `${key}.fallbacks[${i}]`,
-          `names the profile "${fallback}", which does not exist`,
-        );
+        add(`${key}.fallbacks[${i}]`, "names a profile that does not exist");
   }
   const providers = new Set([
     "deepseek",
@@ -122,9 +129,18 @@ function findConflicts(config: Config): Problem[] {
   return problems;
 }
 
+/** Whether the text has the shape of a key. It finds common mistakes, not every secret. */
+function holdsSecret(text: string): boolean {
+  return (
+    /(^|[^A-Za-z0-9])(sk[-_]|gsk_|hf_|gh[opsur]_|github_pat_|xox[a-z]-|AIza|AKIA|eyJ)/.test(
+      text,
+    ) || /\b(bearer|basic)\s+\S|(key|token|secret|password)=[^\s$]/i.test(text)
+  );
+}
+
 function backendProblem(
   config: Config,
-  { harness, backend: name }: Profile,
+  { harness, model, backend: name }: Profile,
 ): string | undefined {
   const { protocols, login } = harnesses[harness];
   if (name === undefined || name === harness)
@@ -134,12 +150,16 @@ function backendProblem(
   if (Object.hasOwn(harnesses, name))
     return `is the login of ${name}, which ${harness} cannot use`;
   const backend = findService(config, name);
-  if (!backend) return `names "${name}", which is not in backends`;
+  if (!backend) return "names a service that is not in backends";
   // OpenCode reaches its own service without a protocol of ours
-  if (harness === "opencode")
-    return backend.provider === "opencode"
+  if (harness === "opencode") {
+    if (backend.provider !== "opencode")
+      return "must be a service of OpenCode; others were not tried with this harness";
+    // the model id decides who pays, whatever the backend says
+    return model.startsWith("opencode-go/")
       ? undefined
-      : "must be a service of OpenCode; others were not tried with this harness";
+      : 'needs a model that starts with "opencode-go/"; leave backend out for others';
+  }
   if (!protocols.length) return `cannot be set: ${harness} uses only its login`;
   if (!protocols.some((protocol) => protocol in backend.protocols))
     return `speaks none of the protocols of ${harness}: ${protocols.join(", ")}`;

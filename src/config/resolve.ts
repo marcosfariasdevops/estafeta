@@ -113,7 +113,7 @@ function resolveSession(
     mcp: Object.fromEntries(
       (profile.mcp ?? []).map((server) => [
         server,
-        config.mcp?.[server] as McpServer,
+        structuredClone(config.mcp?.[server]) as McpServer,
       ]),
     ),
     sandbox: sandbox as Required<SandboxPolicy>,
@@ -147,21 +147,25 @@ function resolveBackend(
         ...(protocol && { protocol }),
         url: own.base_url + (protocol ? own.protocols[protocol] : ""),
         ...(own.key_env !== undefined && { keyEnv: own.key_env }),
-        headers: own.headers ?? {},
+        headers: { ...own.headers },
       },
     }),
   };
 }
 
-/** `exclude` wins over `active`, and `active` over `available`. */
+/**
+ * `exclude` wins over `active`, and `active` over `available`. A review session
+ * gets only the skills of rules that name it, so that the author's do not steer it.
+ */
 function resolveSkills(
   config: Config,
   { harness, model, skills = {} }: Profile,
   backend: string,
   kind: SessionKind,
 ): ResolvedSession["skills"] {
-  const available = new Set(skills.available);
-  const active = new Set(skills.active);
+  const review = kind === "review";
+  const available = new Set(review ? [] : skills.available);
+  const active = new Set(review ? [] : skills.active);
   for (const rule of config.skill_rules ?? []) {
     // a model id can have the name of its provider in front, as in "opencode-go/deepseek-v4"
     const models = [model, model.slice(model.lastIndexOf("/") + 1)];
@@ -169,7 +173,7 @@ function resolveSkills(
       !models.some((id) => matches(rule.model, id)) ||
       !matches(rule.backend, backend) ||
       !matches(rule.harness, harness) ||
-      !(rule.kinds?.includes(kind) ?? true)
+      !(rule.kinds?.includes(kind) ?? !review)
     )
       continue;
     for (const skill of rule.available ?? []) available.add(skill);
@@ -188,9 +192,22 @@ function resolveSkills(
 /** Matches a glob where `*` is any text and `?` one character. No glob matches everything. */
 function matches(glob: string | undefined, text: string): boolean {
   if (glob === undefined) return true;
-  const pattern = glob
-    .replace(/[\\^$.|+()[\]{}]/g, "\\$&")
-    .replaceAll("*", ".*")
-    .replaceAll("?", ".");
-  return new RegExp(`^${pattern}$`).test(text);
+  // not a regular expression: many `*` would make one very slow
+  let at = 0;
+  let star = -1;
+  let from = 0;
+  for (let i = 0; i < text.length; ) {
+    if (glob[at] === "*") {
+      star = at++;
+      from = i;
+    } else if (glob[at] === "?" || glob[at] === text[i]) {
+      at++;
+      i++;
+    } else if (star >= 0) {
+      // let the last `*` take one character more
+      at = star + 1;
+      i = ++from;
+    } else return false;
+  }
+  return /^\**$/.test(glob.slice(at));
 }

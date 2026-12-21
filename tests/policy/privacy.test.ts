@@ -141,6 +141,20 @@ test("a rule does not reach a neighbour with a similar name", () => {
   );
 });
 
+test("a glob with many wildcards is matched quickly", () => {
+  const rule = { r: { paths: [`/${"*a".repeat(60)}b`], deny: ["openai"] } };
+  const repository = { paths: [`/${"a".repeat(300)}`], remotes: [] };
+  const all = config(rule);
+  const session = resolveProfile(all, "codex", "locate", () => "flat");
+  const start = performance.now();
+  assert.equal(refuseSession(all, repository, session), undefined);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test("a rule for the whole disk covers everything", () => {
+  assert.ok(refusal({ r: { paths: ["/"], deny: ["openai"] } }, "codex"));
+});
+
 test("a rule matches every remote, however it is written", () => {
   const rule = { r: { remotes: ["github.com/Acme/*"], deny: ["openai"] } };
   assert.equal(refusal(rule, "codex"), undefined);

@@ -62,9 +62,31 @@ export function check(
   );
   if (!validate) throw new Error(`no schema ${name}`);
   if (validate(value)) return [];
-  return (validate.errors ?? [])
-    .filter((error) => error.keyword !== "if")
-    .map(problem);
+  const errors = validate.errors ?? [];
+  return errors.filter((error) => !isRepeated(error, errors)).map(problem);
+}
+
+/** Whether another error says the same better. */
+function isRepeated(error: ErrorObject, errors: ErrorObject[]): boolean {
+  if (error.keyword === "if" || error.keyword === "propertyNames") return true;
+  return (
+    error.keyword === "required" &&
+    errors.some(
+      (other) =>
+        fieldsToChoose(other).length > 0 &&
+        other.instancePath === error.instancePath &&
+        error.schemaPath.startsWith(`${other.schemaPath}/`),
+    )
+  );
+}
+
+/** The fields of a `oneOf` or `anyOf` that only says which ones must be there. */
+function fieldsToChoose({ keyword, schema }: ErrorObject): string[] {
+  if (keyword !== "oneOf" && keyword !== "anyOf") return [];
+  const choices = schema as { required?: string[] }[];
+  return choices.every((choice) => Object.keys(choice).join() === "required")
+    ? choices.flatMap(({ required = [] }) => required)
+    : [];
 }
 
 function problem(error: ErrorObject): Problem {
@@ -74,6 +96,17 @@ function problem(error: ErrorObject): Problem {
     properties?: object;
   };
   const at = (name?: string) => keyOf(instancePath, name);
+  if (error.propertyName !== undefined)
+    return {
+      key: at(error.propertyName),
+      message: `the name must be ${parent.description ?? params.pattern}`,
+    };
+  const fields = fieldsToChoose(error);
+  if (fields.length)
+    return {
+      key: at(),
+      message: `needs ${keyword === "oneOf" ? "exactly" : "at least"} one of: ${fields.join(", ")}`,
+    };
   switch (keyword) {
     case "additionalProperties":
       return {
