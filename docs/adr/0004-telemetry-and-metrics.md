@@ -1,0 +1,194 @@
+# ADR 0004: Telemetry and metrics
+
+- Status: accepted
+- Date: 2026-12-21
+
+## Context
+
+The same contract can run on many profiles: DeepSeek through OpenCode Go, through the DeepSeek API or inside DeepSeek Harness. To compare them, every run must say how many tokens it used and where each number came from, how long each part took, what it cost and how good the result was. The model is fixed now, before the runtime spikes, so the spikes collect what it needs.
+
+What acpx 0.27.1 gives (read from its published types, to be confirmed per adapter in the spikes):
+
+- `usage_update` events and `getStatus()` may carry input, output, cache read, cache write, thought and total tokens, and a cumulative session cost. Every field is optional; its types say a missing field means unknown, not zero.
+- Usage is per turn or per session. No event marks where one model call ends and the next begins.
+- Tool calls have an id, a kind and a status. `promptStarted` resolves when the transport accepts the prompt.
+
+## Decision
+
+### Spans
+
+A run is a tree of spans.
+
+| Span | Parent | Covers | OpenTelemetry operation |
+| --- | --- | --- | --- |
+| `run` | none | One contract execution, from accepted to final status | `invoke_agent` |
+| `jail_start` | `run` or `round` | Starting ai-jail until the entry process inside it answers | none |
+| `adapter_start` | `run` or `round` | Starting the ACP adapter until `initialize` returns | none |
+| `session_open` | `run` or `round` | Opening the ACP session, including model and effort options | none |
+| `round` | `run` | One pass of the contract loop: an attempt, a fix or a review | none |
+| `turn` | `round` | One ACP prompt turn; it may hold several model calls | `invoke_agent` |
+| `model_call` | `turn` | One model request; only when the adapter exposes its boundaries | `chat` |
+| `tool_call` | `turn` | One tool call, from its first update to its final status | `execute_tool` |
+| `permission_request` | `turn` | One permission request, from arrival to answer | none |
+
+The three start spans belong to the round when that round opens its own session, as a review does. Checks, the diff guard and commits get their own spans with the implement contract (milestone 5), as children of `round` or `run`.
+
+Each span has a trace id (the run), its own id, its parent's id, a name, a start and an end, a status (`ok`, `error`, `cancelled`) and attributes. Start and end are monotonic nanoseconds from the start of the run; the trace header holds the wall-clock start. On Linux the monotonic clock is shared by the host and the jail, so spans from both sides can be compared.
+
+A `model_call` span is never inferred from the text stream.
+
+### Attribute names
+
+Use the OpenTelemetry GenAI name where one exists, and `estafeta.*` otherwise. The names come from [semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai) at commit `2094b1f` (2026-12-21). They have development status and may change, so the trace carries its own `schema_version` and a rename there is a schema change here.
+
+OTLP export is out of scope. It stays possible because the span fields and the names map one to one.
+
+### Usage sources
+
+Every token count has a source:
+
+| Source | Meaning |
+| --- | --- |
+| `reported` | The adapter sent it |
+| `backend` | A usage endpoint of the provider returned it |
+| `estimated` | A tokenizer or heuristic computed it; the estimator's name and version are recorded |
+| `unknown` | Nobody knows it; there is no number, and it is never written as 0 |
+
+Rules:
+
+- A number without a source is rejected.
+- The source is stored next to the number, for example `gen_ai.usage.input_tokens` and `estafeta.usage.input_tokens.source`.
+- An estimated input count is a **lower bound**, because the harness adds a system prompt, tool definitions and repeated context that estafeta cannot see. Anything derived from it carries the same mark.
+- When sources overlap, `reported` wins over `backend`, and `backend` over `estimated`. A `backend` number is used only when it can be tied to this run; an account total that other sessions also change cannot.
+- Input includes cache reads and cache writes, and output includes reasoning, as in the OpenTelemetry definitions. Adapters differ, so each adapter's fields are normalized before they are recorded. The spikes record what each adapter means by its fields.
+- A cumulative session count is turned into a turn count by subtracting the previous value. If the previous value is unknown, the turn is unknown.
+- A total is known only when all its parts are. It lists the sources of its parts, and one lower bound makes the total a lower bound.
+
+### Metrics
+
+"Span" is where the metric is measured. Token, cost, time, tool and reliability metrics are also totalled per run. Any metric may be `unknown`.
+
+**Tokens** (source: one of the usage sources above)
+
+| Metric | Unit | Span | Name |
+| --- | --- | --- | --- |
+| Input | token | `turn`, `model_call` | `gen_ai.usage.input_tokens` |
+| Output | token | `turn`, `model_call` | `gen_ai.usage.output_tokens` |
+| Cache read | token | `turn`, `model_call` | `gen_ai.usage.cache_read.input_tokens` |
+| Cache write | token | `turn`, `model_call` | `gen_ai.usage.cache_write.input_tokens` |
+| Reasoning | token | `turn`, `model_call` | `gen_ai.usage.reasoning.output_tokens` |
+
+When both levels have numbers, a total uses the turns only, so nothing counts twice.
+
+**Cost**
+
+| Metric | Unit | Source | Span | Name |
+| --- | --- | --- | --- | --- |
+| Metered cost | currency of the price table | tokens × price table; 0 for `free` and `flat` | `turn` | `estafeta.cost.metered` |
+| Metered-equivalent cost | currency of the price table | tokens × metered price of the same model | `turn` | `estafeta.cost.metered_equivalent` |
+| Quota fraction, per quota window | ratio | `flat` only: provider usage endpoint, or metered-equivalent cost ÷ plan limit when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
+| Cost reported by the agent | currency it reports | adapter | `turn` | `estafeta.cost.reported` |
+
+The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
+
+**Time** (source: estafeta's monotonic clock, unless noted)
+
+| Metric | Unit | Span | Name |
+| --- | --- | --- | --- |
+| Wall time | s | every span | span duration |
+| Session duration | s | `run` | `estafeta.time.session`: from the start of `session_open` to the end of the last turn of that session, added over the sessions |
+| Jail start | s | `jail_start` | span duration |
+| Adapter start | s | `adapter_start` | span duration |
+| Session open | s | `session_open` | span duration |
+| Time to first token | s | `turn` | `estafeta.time.to_first_token`: from the accepted prompt to the first output or thought chunk that estafeta receives |
+| Model time | s | `turn` | `estafeta.time.model`: union of the `model_call` spans |
+| Tool time | s | `turn` | `estafeta.time.tool`: union of the `tool_call` spans |
+| Permission wait | s | `turn` | `estafeta.time.permission_wait`: union of the `permission_request` spans |
+| Output rate | token/s | `turn` | `estafeta.output_tokens_per_second`: output tokens ÷ model time |
+
+A union counts overlapping spans once. Session duration is always measured. When the adapter does not expose model-call boundaries, model time and the output rate are `unknown`: they are never replaced by session duration, or by turn time minus tool time.
+
+**Tools** (source: ACP updates)
+
+| Metric | Unit | Span | Name |
+| --- | --- | --- | --- |
+| Calls per tool kind | count | `tool_call` | `estafeta.tool.calls` |
+| Duration per tool kind | s | `tool_call` | span duration |
+| Failures per tool kind | count | `tool_call` | `estafeta.tool.failures` |
+| Denials per tool kind | count | `permission_request` | `estafeta.tool.denials` |
+
+**Reliability** (source: the executor)
+
+| Metric | Unit | Span | Name |
+| --- | --- | --- | --- |
+| Retries | count | `run` | `estafeta.retries` |
+| Rate limits | count | `turn` | `estafeta.rate_limits` |
+| Fallbacks taken or refused | count | `run` | `estafeta.fallbacks`, `estafeta.fallbacks_refused` |
+| Timeouts | count | `run` | `estafeta.timeouts` |
+| Exit code of the jailed process | integer | `run` | `estafeta.exit_code` |
+
+**Quality** (source: estafeta's validation of the result)
+
+| Contract | Metric | Unit | Span | Name |
+| --- | --- | --- | --- | --- |
+| `locate` | Valid locations: the path is a target and the quote matches the lines | count | `run` | `estafeta.locate.valid` |
+| `locate` | Invented locations: the path is not a target, or the quote does not match | count | `run` | `estafeta.locate.invented` |
+| `locate` | Duplicated locations | count | `run` | `estafeta.locate.duplicated` |
+| `implement` | Rounds until the check passes; `unknown` if it never does | count | `run` | `estafeta.implement.rounds_to_green` |
+| `implement` | Review outcome | enum | `round` | `estafeta.implement.review_outcome` |
+| `implement` | Scope violations found by the diff guard | count | `round` | `estafeta.implement.scope_violations` |
+| `implement` | Files changed, lines added and lines removed | count | `run` | `estafeta.implement.files_changed`, `.lines_added`, `.lines_removed` |
+
+Quality against known answers belongs to the bench (milestone 7).
+
+### Context
+
+The header of the trace and the summary hold what is needed to group runs:
+
+- contract id, kind, category and language; variant and trial id, when present;
+- profile, harness (`gen_ai.agent.name`), backend and billing;
+- requested model (`gen_ai.request.model`), the model that answered when the adapter says it (`gen_ai.response.model`), and effort (`gen_ai.request.reasoning.level`);
+- versions of estafeta, acpx, adapter, harness, ai-jail, price table and tokenizer;
+- skills: name, SHA-256, `available` or `active`, and delivery mode.
+
+A fallback or a review may use another profile, so a `round` repeats the fields that differ from the run.
+
+### Storage
+
+- One trace per run in `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl`. The first line is the header with `schema_version`. Each span is one line, written and flushed when it ends, so `run` comes last. A trace without its `run` span belongs to a run that was interrupted, and the lines before that stay readable.
+- One summary per run in the ledger (#14), with its own `schema_version` and a link to the trace. The ledger survives when the trace is deleted.
+- Everything stays local. Data leaves the machine only when a person publishes evidence (milestone 10).
+
+### Privacy and trust
+
+- Traces hold no keys, prompts, model text, tool arguments or tool output. An opt-in keeps the brief.
+- Tool calls are recorded by ACP kind, not by title, because a title can hold paths, commands or model text. Errors are recorded as a code, not as a message.
+- Numbers from an adapter come from inside the jail and are untrusted: they are checked against the schema, and a negative or malformed count becomes `unknown`.
+
+### Price table
+
+Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. The telemetry milestone defines the format (#23).
+
+## What the spikes must record
+
+#4, #5, #6 and #21 save, per harness, adapter and backend:
+
+- the raw usage fields, whether they are per turn or cumulative, and whether input includes cache and output includes reasoning;
+- whether model-call boundaries are visible, and how;
+- jail start, adapter start, session open, time to first token and session duration;
+- tool kinds and statuses, and how a rate limit or a refusal looks;
+- all versions.
+
+## Consequences
+
+- Many runs will show `unknown` model time and output rate. That is the honest answer until an adapter exposes model calls.
+- Comparisons between profiles must show the source of the tokens: `reported` against `estimated` is not a fair comparison.
+- Normalizing usage needs a small table per adapter, tested with samples from the spikes, which can break when an adapter is updated.
+
+## Alternatives considered
+
+- **OpenTelemetry SDK and OTLP from the start**: adds dependencies and a collector to a local CLI. The names keep the door open.
+- **Totals per run only**: cannot explain why one profile is slower than another.
+- **Estimating model time from gaps in the stream**: mixes model, network and harness time and looks more exact than it is.
+- **Trusting the cost the agent reports**: adapters may omit it, and it uses prices estafeta cannot trace.
+- **SQLite**: a dependency or a Node-version constraint for data that is appended once and read rarely.
