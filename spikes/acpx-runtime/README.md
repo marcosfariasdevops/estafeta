@@ -3,6 +3,7 @@
 Throwaway scripts for issue #6. Results: [docs/spikes/acpx-runtime.md](../../docs/spikes/acpx-runtime.md). They use the isolated tools and the runner of [../acpx-cli](../acpx-cli/README.md).
 
 - `driver.ts`: embeds `acpx/runtime`, runs named steps and prints one JSON line per fact. It runs inside ai-jail.
+- `records/`: the facts of the live runs, redacted with `../acpx-cli/redact.mjs`. The first `mcp` step of each `-1` file ran with a wrong server entry, which acpx skipped; there OpenCode and DeepSeek Harness reached the server by shell.
 - `fake-agent.mjs`: a scripted ACP agent that calls `fs/*` and `terminal/*`. It needs no login and no model.
 
 ```sh

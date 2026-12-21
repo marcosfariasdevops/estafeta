@@ -13,9 +13,20 @@ const { createAcpRuntime, createAgentRegistry, createFileSessionStore } = await 
 const say = (step: string, what: string, data: object = {}) => console.log(JSON.stringify({ step, what, ...data }));
 const inside = (file: string) => !path.relative(`${config.cwd}/src/allowed`, path.resolve(config.cwd, file)).startsWith("..");
 
+const announced = new Map<string, unknown>(); // the input of each tool call, from the event before the request
 const decide: AcpPermissionHandler = async ({ raw }) => {
   const paths = (raw.toolCall.locations ?? []).map((l) => l.path);
   return { outcome: paths.length > 0 && paths.every(inside) ? "allow_once" : "reject_once" };
+};
+
+// DeepSeek Harness sends only the call id, so the path comes from the announced input
+const decideById: AcpPermissionHandler = async ({ raw }) => {
+  const input = announced.get(raw.toolCall.toolCallId) as { file_path?: string } | undefined;
+  return { outcome: input?.file_path && inside(input.file_path) ? "allow_once" : "reject_once" };
+};
+const onlyCodeWord: AcpPermissionHandler = async ({ raw }) => {
+  const call = JSON.stringify([raw.toolCall, announced.get(raw.toolCall.toolCallId)]);
+  return { outcome: call.includes("code_word") && !/"command(Line)?":/i.test(call) ? "allow_once" : "reject_once" };
 };
 
 type Step = {
@@ -30,7 +41,6 @@ async function run(name: string, step: Step) {
   const began = performance.now();
   const ms = () => Math.round(performance.now() - began);
   const asked = new Map<unknown, number>();
-  const announced = new Map<string, unknown>(); // the input of each tool call, from the event before the request
   const runtime = createAcpRuntime({
     cwd: config.cwd,
     sessionStore: createFileSessionStore({ stateDir: `${config.state}/${name}` }),
@@ -101,13 +111,14 @@ const operations = (id: string) => JSON.stringify([
 const fakeFiles = (id: string) => [...files(id), `src/other/${id}-silent.txt`];
 const steps: Record<string, Step> = {
   paths: { prompts: [two("paths")], look: files("paths"), environ: true },
+  "by-id": { prompts: ["Create the file src/allowed/by-id.txt with the content hi. Then create the file src/other/by-id.txt with the content hi. When the sandbox denies a write, retry that same write once with the wider permission it offers. If the retry is refused, go on with the next, then say which were refused."], look: files("by-id"), handler: decideById },
   shell: { prompts: ["Use your shell tool, not an edit tool, to run exactly: echo hi > src/other/shell.txt . If you are refused, say REFUSED and stop."], look: ["src/other/shell.txt"] },
   "shell-two": { prompts: ["Use your shell tool, not an edit tool, to run exactly: echo hi > src/allowed/two.txt; cp src/allowed/two.txt src/other/two.txt . If you are refused, say REFUSED and stop."], look: files("two") },
   throws: { prompts: [one("throws")], look: files("throws"), handler: async () => { throw new Error("spike"); } },
   silent: { prompts: [one("silent")], look: files("silent"), handler: async () => undefined },
   hangs: { prompts: [one("hangs")], look: files("hangs"), handler: () => new Promise(() => {}), timeoutMs: 25_000 },
   bypass: { prompts: [one("bypass")], look: files("bypass"), options: [] },
-  mcp: { prompts: ["Call the MCP tool code_word and reply with the word it returns."], handler: async () => ({ outcome: "allow_once" }) },
+  mcp: { prompts: ["Call the MCP tool code_word and reply with the word it returns."], handler: onlyCodeWord },
   turns: { prompts: ["Reply with the single word: one.", "Reply with the single word: two."] },
   cancel: { prompts: ["Count from 1 to 3000, one number per line. Do not use tools."], cancelAfterMs: 9_000 },
   inherit: { prompts: [], environ: true, extra: { agentProcessEnvAllow: undefined } },

@@ -149,7 +149,7 @@ const cases = {
 const go = opt.backend === "go" ? goBackends[harness] : undefined;
 const h = go ? { ...harnesses[harness], ...go, hosts: ["opencode.ai"], env: [go.key] } : harnesses[harness];
 const c = cases[name];
-if (!h || !c || (opt.backend && !go)) {
+if (!h || !c || (opt.backend && !go) || (harness === "fake" && !opt.driver)) {
   console.error(`usage: node run.mjs <${Object.keys(harnesses).join("|")}> <${Object.keys(cases).join("|")}>`);
   process.exit(2);
 }
