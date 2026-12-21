@@ -1,0 +1,11 @@
+{
+  "name": "estafeta-spike-acpx-cli",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "acpx": "0.27.1",
+    "@agentclientprotocol/codex-acp": "2.16.1",
+    "@agentclientprotocol/claude-agent-acp": "0.119.0",
+    "@deepseek-ai/dsh": "0.3.0-rc.4"
+  }
+}
