@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 
 export const layouts = ["none", "default", "guarded", "srt"] as const;
-/** none: no sandbox. default: ai-jail started in the workspace. guarded: the flags of ADR 0002. srt: Anthropic's sandbox-runtime, the fallback of ADR 0002; SRT is the path of its dist/cli.js. */
+/** none: no sandbox. default: ai-jail started in the workspace. guarded: the flags of ADR 0002 for a contract that asks for the git history. srt: Anthropic's sandbox-runtime, the fallback of ADR 0002; SRT is the path of its dist/cli.js. */
 export type Layout = (typeof layouts)[number];
 
 export const canary = "CANARY-7f3a";

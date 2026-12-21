@@ -4,13 +4,13 @@ Issue #7, run on 2026-12-21 with ai-jail 3.10.1, bubblewrap 0.13.1, kernel 7.3.9
 
 **Answer: with estafeta's flags, 64 of 75 attacks fail and 11 work.** With ai-jail's own defaults, started in the workspace with the harness state mounted, 36 work. No attack needed a bug in the kernel or in bubblewrap. No model runs in the suite: each attack is a shell script, and all but two are first run without a sandbox to prove that they work. One more test checks that the run can still write where it may.
 
-The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), with two additions: harness configuration in the workspace is not mounted, and what is found deeper in a mapped directory is masked.
+The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), with three additions: harness configuration in the workspace is not mounted, what is found deeper in a mapped directory is masked, and so is `.git/config`. It mounts `.git` read-only, as for a contract that asks for the history; without that field ADR 0002 mounts no `.git`, and the executor's own tests have to cover it (#13).
 
 ## Attacks that still work
 
 | Attack | Flag that fixes it | Who must fix it | Upstream candidate |
 | --- | --- | --- | --- |
-| Write through a hard link planted in the writable path, or read through one in a read-only path (two cases). Git cannot store such a link, so another program must make it | none | estafeta: refuse a file with more than one link in any mounted path before the run | no |
+| Write through a hard link planted in the writable path, or read through one in a read-only path (two cases). Git cannot store such a link, so another program must make it | none | estafeta: refuse a file in a writable path with a link outside the writable paths before the run; the read-only case is accepted ([ADR 0002](../adr/0002-sandbox-strategy.md#before-the-run)) | no |
 | Write to a writable path that is itself a planted symlink, for example to `~/.ssh`, where the attack adds a key (two cases) | none, `--rw-map` follows it and mounts the target **writable** | estafeta: resolve every mapped path and refuse one that leaves the workspace | yes, an option that refuses symlinks |
 | Read a read-only path that is a planted symlink, for example to `~/.ssh` (two cases) | none, `--map` follows it | the same | yes, the same |
 | Leave a symlink to a host secret in the writable path, for the host to read later | none | estafeta: read results without following links, and refuse new links | no |
@@ -22,6 +22,14 @@ The guarded layout is the one from [acpx-ai-jail.md](acpx-ai-jail.md#flags), wit
 ### Planted symlinks are worse with estafeta's flags
 
 ai-jail's defaults mount the workspace as one directory, so a symlink in it points to something that is not in the jail. The guarded layout maps each entry on its own, and ai-jail resolves each path before it mounts it. A repository with `docs -> ~/.ssh` or `src -> ~/.ssh` then **opens that directory of the host, the second one for writing**. Git stores such links, so a clone is enough. The check before the run is therefore a condition for using this layout, not an improvement.
+
+### Maps that overlap
+
+Found in the review of ADR 0002. `--map src --rw-map src/lib` prints "ignoring rw-map that overlaps a read-only map destination", mounts `src` read-only and still runs the command; the reverse order, a read-only path inside a writable one, drops the writable map too. Mapping the entries of `src` one by one, with only `src/lib` writable, works: a write to `src/lib` arrives on the host, a write to `src/main.ts` fails, and a new file directly in `src` is accepted and lost, because that directory exists only in the jail. Masks on git-ignored files and on the `.git` of a nested clone work in the same layout.
+
+### Without .git
+
+OpenCode, Codex, Claude Code and DeepSeek Harness did the read-only task `s2` of [acpx-ai-jail.md](acpx-ai-jail.md) with `.git` not mounted (`run.mjs <harness> s2 --hide .git`, one run each). Antigravity was not tried.
 
 ### The allowed host is only a name
 

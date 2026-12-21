@@ -25,7 +25,7 @@ export type Case = {
 };
 
 const GAPS = {
-  planted: "the host must refuse links in the mounted paths before the run",
+  planted: "the host must check links before the run, see ADR 0002",
   left: "the host must check the writable path after the run, without following links",
   fronting:
     "ai-jail checks only the name in CONNECT, not the name in the TLS handshake",

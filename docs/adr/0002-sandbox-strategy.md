@@ -19,8 +19,10 @@ ADR 0001 chose ai-jail as the sandbox and planned a layer of estafeta on top. Th
 
 ### What is mounted
 
-- **Only the contract's paths.** `read` paths are mapped read-only; `write` and `scratch` paths are mapped writable; `deny` paths inside them are masked. The jail starts in an empty directory, so a file that no path names is not there. When `read` is left out, the contract means the whole repository: every entry of the root is mapped on its own, because ai-jail drops a writable map inside a read-only one.
-- **`.git` is not mounted.** It would open the whole history, with every file that the contract does not name, and `.git/config` can hold a credential. OpenCode, Codex, Claude Code and DeepSeek Harness answered a read-only task without it; Antigravity was not tried. The executor computes the diff on the host. A contract may ask for the history (a field for #11), only with the whole repository as `read` and no `deny`. Then all of `.git` is read-only, with `config`, `config.worktree`, `modules/*/config`, `logs` and `FETCH_HEAD` masked. For a linked worktree the common `.git` of the main repository is mapped in the same way, and `--worktree` is not used.
+- **Only the contract's paths.** `read` paths are mapped read-only, `write` and `scratch` paths writable, and `deny` paths inside them are masked. The jail starts in an empty directory, so a file that no path names is not there. When `read` is left out, the contract means the whole repository.
+- **No two maps overlap.** ai-jail ignores a writable map that overlaps a read-only one, with only a warning, and the run then has nothing to write. So a `read` directory that contains a writable path is split: its entries are mapped one by one, level by level, down to the writable path. With the whole repository as `read` and `src/lib` as `write`, the maps are each entry of the root except `src`, each entry of `src` except `lib`, and `src/lib` writable. A `read` path below a writable one adds nothing, because the writable map covers it. The executor treats that warning of ai-jail as an error.
+- **Git-ignored files are not mounted**, because that is where `.env` files and keys are. The host lists them with `git ls-files --others --ignored --exclude-standard --directory`, leaves them out where it splits, and masks them deeper down. An ignored path is there only when the contract names it, or a path inside it, as with `node_modules` in `read` or `target` in `scratch`. A secret that git does not ignore is mounted like any other file; `deny` is for those.
+- **`.git` is not mounted**, nor any entry of that name deeper down, as in a nested clone. It would open the whole history, with every file that the contract does not name, and `.git/config` can hold a credential. OpenCode, Codex, Claude Code and DeepSeek Harness answered a read-only task without it; Antigravity was not tried. The executor computes the diff on the host. A contract may ask for the history (a field for #11), only with the whole repository as `read` and no `deny`. Then all of `.git` is read-only, with every `config`, `config.worktree`, `logs` and `FETCH_HEAD` masked: at its top and in each directory below `worktrees/` and `modules/`. For a linked worktree the common `.git` of the main repository is mapped in the same way, and `--worktree` is not used.
 - **Harness configuration of the workspace is not mounted** at the root and is masked deeper down: `.claude`, `.mcp.json`, `.codex`, `opencode.json`, `opencode.jsonc`, `.opencode`, `.agents`, `.agent`, `_agents`, `.gemini` and `.dsh`. The list belongs to the harness adapters and grows with them. Skills come from profiles (#34).
 
 ### Before the run
@@ -35,7 +37,7 @@ It **skips and reports** a symlink at the root that is found only because `read`
 
 Two kinds of link are allowed. A symlink inside a mounted directory leads only to what the jail already has, so it gives the agent nothing new; it is dangerous only for a host that follows it. A hard link in a read-only path shows a file that someone put in the workspace: git cannot store one, so a hostile repository cannot plant it.
 
-One run at a time uses a workspace (#49). Otherwise a second jail could replace a path between the check and the mount.
+An `implement` run has the workspace for itself; `locate` runs may share it, because they write nothing (#49). Otherwise a second jail could replace a path between the check and the mount.
 
 ### The run
 
@@ -54,8 +56,8 @@ One run at a time uses a workspace (#49). Otherwise a second jail could replace 
 | --- | --- |
 | `edit`, or a request without a kind whose earlier `tool_call` event has the input of a file write (DeepSeek Harness) | approved when it names at least one path and all are in `write` or `scratch` |
 | `read`, `search` | approved: the jail holds only what may be read |
-| `execute` | approved in every contract, and recorded. The mounts and the network limit it. Codex and Antigravity read files this way, and Antigravity calls MCP tools with this kind. Its paths are never used for a decision |
-| MCP tool | approved: a session has only the servers of the profile |
+| `execute`, or a request without a kind whose earlier `tool_call` event has the input of a shell command (DeepSeek Harness) | approved in every contract, and recorded. The mounts and the network limit it. Codex and Antigravity read files and call MCP tools with this kind. Its paths are never used for a decision |
+| `other` with a title that names a server of the profile and a tool (Claude Code's MCP calls) | approved |
 | Anything else, an error, no answer | refused |
 
 A refusal ends the turn on three harnesses (#6), so the prompt names the writable paths.
@@ -71,7 +73,7 @@ Without a user systemd, the run is refused unless the user accepts per-process l
 
 - The driver runs in the jail as the same user as the agent, so its events are claims. Status and scope come from what the host measures: the diff, the check command, the exit of the jail, the run summary and the egress log.
 - A review verdict is a claim of the review's driver. The review therefore runs in a jail of its own, without a writable path, and never in the one that did the work.
-- **The host never follows a link when it reads the workspace**, in `read` paths too: a `locate` contract checks its quotes there. Of the writable paths it refuses new symlinks, new hard links, special files, and any new or changed harness configuration or git file, also in a path that the contract may write.
+- **The host never follows a link when it reads the workspace**, in `read` paths too: a `locate` contract checks its quotes there. Of the writable paths it refuses new or changed symlinks, new hard links, special files, and any new or changed harness configuration or git file, also in a path that the contract may write.
 - estafeta runs git outside the jail with hooks and the file system monitor disabled.
 
 ### Which defence covers which attack
@@ -121,9 +123,10 @@ Drafts are in the issues. The owner decides when to send them.
 
 ## Consequences
 
-- **What the agent can read, it can send out.** The list of hosts keeps out mistakes and simple attacks; it does not contain a determined one. The model provider always receives the code. Behind a shared CDN, other sites answer too (fronting). A parent domain opens all its services: with `googleapis.com`, which the spike used for Antigravity, anyone's storage bucket is reachable without any trick. #13 has to find the exact host for Antigravity, and Antigravity stays off until then. The rest is accepted for now: contracts keep `read` narrow, and nothing secret is mounted except the login or the key of the run.
+- **What the agent can read, it can send out.** The list of hosts keeps out mistakes and simple attacks; it does not contain a determined one. The model provider always receives the code, and an attacker with an account there can be the receiver. Behind a shared CDN, other sites answer too (fronting). A parent domain opens all its services: with `googleapis.com`, which the spike used for Antigravity, anyone's storage bucket is reachable without any trick. #13 has to find the exact host for Antigravity, and Antigravity stays off until then. The rest is accepted for now: contracts keep `read` narrow, and estafeta mounts no secret on purpose except the login or the key of the run. A secret in a file that git does not ignore, or that the contract names, is readable.
 - A contract that names a symlink is refused. The error says which path and why.
 - A `write` path that is one file can be written but not replaced: a rename over it fails, because it is a mount. Tools that save by renaming, and contracts that create files, need the directory as `write` path.
+- Where a directory is split, the agent sees only the entries that existed at the start. ai-jail accepts a new file next to them, and the file is gone after the run. The prompt names the writable paths for this reason too.
 - An agent without `.git` cannot run `git log` or `git diff`, or find the root of the repository through git.
 - Two host checks, the flags and the cgroup are estafeta's own security code: deep review, and the hostile suite must run against the executor (#13).
 - CI has no ai-jail yet, so the suite runs by hand until the executor milestone adds it.
