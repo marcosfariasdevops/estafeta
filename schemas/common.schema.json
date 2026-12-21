@@ -21,17 +21,19 @@
     "absolutePath": {
       "description": "an absolute path",
       "type": "string",
-      "pattern": "^/[^\\x00-\\x1f]*$"
+      "pattern": "^/[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
     },
     "path": {
       "description": "a path relative to the workspace, without \"..\", \"*\", \".\" or empty segments, and not inside .git",
       "type": "string",
-      "pattern": "^(?![/~])(?!(.*/)?(\\.\\.|\\.git)(/|$))(?!\\./)(?!.*/\\.(/|$))(?!.*//)[^*\\x00-\\x1f]+$"
+      "pattern": "^(?![/~])(?!([\\s\\S]*/)?(\\.\\.|\\.git)(/|$))(?!\\./)(?![\\s\\S]*/\\.(/|$))(?![\\s\\S]*//)[^*\\p{Cc}\\p{Zl}\\p{Zp}]+$",
+      "maxLength": 4096
     },
     "target": {
       "description": "a path or glob relative to the workspace, without \"..\", \".\" or empty segments, and not inside .git",
       "type": "string",
-      "pattern": "^(?![/~])(?!(.*/)?(\\.\\.|\\.git)(/|$))(?!\\./)(?!.*/\\.(/|$))(?!.*//)[^\\x00-\\x1f]+$"
+      "pattern": "^(?![/~])(?!([\\s\\S]*[/{},()|])?(\\.\\.|\\.git)([/{},()|]|$))(?!\\./)(?![\\s\\S]*/\\.(/|$))(?![\\s\\S]*//)[^\\p{Cc}\\p{Zl}\\p{Zp}]+$",
+      "maxLength": 4096
     },
     "timeout": {
       "description": "Time limit of the whole run, in seconds.",
@@ -161,7 +163,8 @@
       "properties": {
         "value": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "sources": {
           "type": "array",
@@ -187,6 +190,7 @@
         "required": ["sources"]
       },
       "then": {
+        "description": "an unknown count has no value",
         "not": {
           "required": ["value"]
         }
@@ -240,7 +244,8 @@
     "resultPath": {
       "description": "a path relative to the workspace, without \"..\"",
       "type": "string",
-      "pattern": "^(?!/)(?!([\\s\\S]*/)?\\.\\.(/|$))[\\s\\S]+$"
+      "pattern": "^(?!/)(?!([\\s\\S]*/)?\\.\\.(/|$))[^\\x00]+$",
+      "maxLength": 4096
     }
   }
 }

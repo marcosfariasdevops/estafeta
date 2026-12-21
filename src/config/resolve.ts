@@ -101,7 +101,7 @@ function resolveSession(
   const sandbox = structuredClone(
     config.sandbox?.[profile.sandbox ?? "default"] ?? {},
   );
-  check("config#/$defs/sandboxPolicy", sandbox); // fills in the defaults
+  check("config#/$defs/sandboxPolicy", sandbox, { trusted: true }); // fills in the defaults
   return {
     profile: name,
     kind,

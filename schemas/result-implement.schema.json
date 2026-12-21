@@ -140,8 +140,30 @@
         "required": ["status"]
       },
       "then": {
+        "description": "a run that succeeded has no error",
         "not": {
           "required": ["error"]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "review": {
+            "properties": {
+              "outcome": {
+                "enum": ["approve", "skipped"]
+              }
+            }
+          }
         }
       }
     },
@@ -153,13 +175,6 @@
         "properties": {
           "status": {
             "const": "succeeded"
-          },
-          "review": {
-            "properties": {
-              "outcome": {
-                "enum": ["approve", "skipped"]
-              }
-            }
           }
         }
       }

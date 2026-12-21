@@ -12,7 +12,7 @@ export function loadConfig(file = configFile()): Config {
 /** Checks a configuration and returns a copy with its defaults. Throws an InputError. */
 export function validateConfig(value: unknown, source = "config"): Config {
   const copy = structuredClone(value);
-  const problems = check("config", copy);
+  const problems = check("config", copy, { trusted: true });
   if (!problems.length) problems.push(...findConflicts(copy as Config));
   if (problems.length) throw new InputError(source, problems);
   return copy as Config;

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
-import { parse as parseToml } from "smol-toml";
+import { parse as parseToml, type TomlError } from "smol-toml";
 import { InputError } from "./validation.ts";
 
 /** Reads a `.toml` or `.json` file. Throws an InputError that names it. */
@@ -16,6 +16,7 @@ export function readInput(file: string): unknown {
   } catch (error) {
     // the TOML parser adds an excerpt on the lines after the first
     const [reason = ""] = String((error as Error).message).split("\n");
-    throw fail(reason);
+    const { line, column } = error as Partial<TomlError>;
+    throw fail(line ? `line ${line}, column ${column}: ${reason}` : reason);
   }
 }

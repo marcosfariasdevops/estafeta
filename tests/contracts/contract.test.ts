@@ -137,13 +137,24 @@ test("a path outside the workspace, in .git or with a wildcard is refused", () =
     "src//a",
     "src/*.ts",
     "a\nb",
+    "a\u{2028}/../../.git/hooks",
+    "a\u{2029}/../x",
+    "\u{2028}/../x",
     "",
   ]) {
     refused({ ...implement, write: [path] }, "write[0]", /relative/);
     refused({ ...locate, read: [path] }, "read[0]", /relative/);
     refused({ ...locate, deny: ["docs", path] }, "deny[1]", /relative/);
   }
-  for (const path of ["../x", "/etc/*", ".git/**", "**/.git/config"])
+  for (const path of [
+    "../x",
+    "/etc/*",
+    ".git/**",
+    "**/.git/config",
+    "a\u{2028}/../x",
+    "{..,x}/y",
+    "{.git,x}/config",
+  ])
     refused({ ...locate, targets: [path] }, "targets[0]", /relative/);
 });
 
@@ -178,12 +189,68 @@ test("fields that contradict each other are refused", () => {
   refused({ ...locate, history: true, deny: ["x"] }, "history", /deny empty/);
 });
 
+test("a target must be readable", () => {
+  const target = (path: string, more: object) => ({
+    ...locate,
+    targets: [path],
+    ...more,
+  });
+  refused(target("docs/*.md", { read: ["src"] }), "targets[0]", /outside read/);
+  refused(target("src/a/**", { deny: ["src/a"] }), "targets[0]", /in deny/);
+  refused(
+    target("state/estafeta/ledger/**", { read: ["docs"], cwd: "/" }),
+    "targets[0]",
+    /outside read/,
+  );
+  for (const path of ["**/*.ts", "src/a", "src/lib/*.ts", "src/[id]/x"])
+    assert.deepEqual(
+      problems(target(path, { read: ["src/lib", "src/a", "src/[id]"] })),
+      [],
+      path,
+    );
+});
+
+test("scratch cannot hold a write path, because it is never committed", () => {
+  for (const scratch of ["src", "src/"])
+    refused(
+      { ...implement, write: ["src/a"], scratch: [scratch] },
+      "scratch[0]",
+      /never committed/,
+    );
+  assert.deepEqual(problems({ ...implement, scratch: ["src/dist"] }), []);
+});
+
+test("the workspace is filled in, and cannot be inside .git", () => {
+  assert.equal(validateContract(locate, "c", "/repo/").cwd, "/repo");
+  refused({ ...locate, cwd: "/repo/.git" }, "cwd", /\.git/);
+  refused({ ...locate, cwd: "repo" }, "cwd", /absolute/);
+});
+
+test("a hostile value is refused with a short, clean message", () => {
+  let deep: unknown = "x";
+  for (let i = 0; i < 100_000; i++) deep = [deep];
+  refused({ ...locate, brief: deep }, "", /nested too deeply/);
+  const [found = ""] = problems({ ...locate, ["\x1b[2J\n".repeat(1000)]: 1 });
+  assert.ok(found.length < 400, String(found.length));
+  assert.doesNotMatch(found, /\p{Cc}/u);
+  const many = Object.fromEntries(
+    Array.from({ length: 500 }, (_, i) => [`x${i}`, 1]),
+  );
+  assert.throws(
+    () => validateContract({ ...locate, ...many }),
+    (error) =>
+      error instanceof InputError &&
+      error.message.split("\n").length === 21 &&
+      error.message.endsWith("and 480 more"),
+  );
+});
+
 test("estafeta's own state cannot be part of the scope", () => {
   const state = /estafeta's own state/;
   refused({ ...locate, deny: ["config"] }, "read", state, "/");
   refused({ ...locate, deny: ["config"], cwd: "/" }, "read", state);
   refused(
-    { ...locate, read: ["state/estafeta/ledger"] },
+    { ...locate, read: ["state/estafeta/ledger"], targets: ["state"] },
     "read[0]",
     state,
     "/",

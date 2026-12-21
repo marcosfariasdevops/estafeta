@@ -20,7 +20,7 @@ export function validateResult(
   kind: "locate" | "implement",
   value: unknown,
 ): LocateResult | ImplementResult {
-  const problems = check(`result-${kind}`, value);
+  const problems = check(`result-${kind}`, value, { trusted: false });
   if (!problems.length && kind === "locate")
     problems.push(...backwards(value as LocateResult));
   if (problems.length) throw new InputError("result", problems);

@@ -146,7 +146,7 @@
         "model": {
           "description": "a model id on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,200}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
         },
         "effort": {
           "description": "a reasoning effort in lower case, as the harness names it",
@@ -183,7 +183,7 @@
         "co_author": {
           "description": "a name and an e-mail address, such as \"Model <noreply@example.com>\"",
           "type": "string",
-          "pattern": "^[^<>\\x00-\\x1f]*[^<>\\s] <[^<>\\s@]+@[^<>\\s@]+>$"
+          "pattern": "^[^<>\\p{Cc}\\p{Zl}\\p{Zp}]*[^<>\\s] <[^<>\\s@]+@[^<>\\s@]+>$"
         }
       }
     },
@@ -247,7 +247,7 @@
         "plan": {
           "description": "a plan name on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,200}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
         },
         "pricing": {
           "description": "Entry in the price table.",
@@ -264,7 +264,7 @@
           "additionalProperties": {
             "description": "a header value on one line",
             "type": "string",
-            "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,500}$"
+            "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,500}$"
           }
         }
       }
@@ -282,7 +282,7 @@
         "plan": {
           "description": "a plan name on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,200}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
         },
         "pricing": {
           "description": "Entry in the price table.",
@@ -300,7 +300,7 @@
         "command": {
           "description": "a command on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,500}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,500}$"
         },
         "args": {
           "type": "array",
@@ -321,7 +321,7 @@
         "url": {
           "description": "an https URL without user",
           "type": "string",
-          "pattern": "^https://[^\\s@\\x00-\\x1f]+$"
+          "pattern": "^https://[^\\s@\\p{Cc}\\p{Zl}\\p{Zp}]+$"
         }
       },
       "oneOf": [
@@ -401,17 +401,17 @@
         "model": {
           "description": "a glob on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,200}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
         },
         "backend": {
           "description": "a glob on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,200}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
         },
         "harness": {
           "description": "a glob on one line",
           "type": "string",
-          "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,200}$"
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
         },
         "kinds": {
           "type": "array",

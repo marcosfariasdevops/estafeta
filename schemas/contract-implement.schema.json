@@ -96,7 +96,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "pattern": "^[^\\x00-\\x1f]*\\S[^\\x00-\\x1f]*$"
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]+$"
     },
     "max_attempts": {
       "description": "Rounds the agent has to make the check pass.",
@@ -124,7 +124,7 @@
     "commit": {
       "description": "a commit header on one line, at most 100 characters",
       "type": "string",
-      "pattern": "^(?=.*\\S)[^\\x00-\\x1f]{1,100}$"
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,100}$"
     }
   }
 }

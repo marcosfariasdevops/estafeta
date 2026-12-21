@@ -8,16 +8,14 @@ import { configFile, stateDir } from "../paths.ts";
 import { check, InputError, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
+type Common = "cwd" | "timeout" | "history";
 
 /** A `locate` contract that passed validation, with its defaults filled in. */
-export type LocateContract = WithDefaults<
-  LocateInput,
-  "timeout" | "history" | "max_results"
->;
+export type LocateContract = WithDefaults<LocateInput, Common | "max_results">;
 /** An `implement` contract that passed validation, with its defaults filled in. */
 export type ImplementContract = WithDefaults<
   ImplementInput,
-  "timeout" | "history" | "max_attempts" | "on_fail" | "review"
+  Common | "max_attempts" | "on_fail" | "review"
 >;
 export type Contract = LocateContract | ImplementContract;
 
@@ -30,7 +28,7 @@ export function loadContract(file: string, cwd?: string): Contract {
 
 /**
  * Checks a contract and returns a copy with its defaults. Throws an InputError.
- * `source` names it in errors; `cwd` is the workspace when the contract has none.
+ * `source` names it in errors; `cwd` becomes the workspace when the contract has none.
  */
 export function validateContract(
   value: unknown,
@@ -41,23 +39,35 @@ export function validateContract(
     throw new InputError(source, [
       { key: "", message: "a contract is an object with named fields" },
     ]);
-  const copy = structuredClone(value) as Record<string, unknown>;
+  let copy: Record<string, unknown>;
+  try {
+    copy = structuredClone(value) as Record<string, unknown>;
+  } catch {
+    throw new InputError(source, [
+      {
+        key: "",
+        message: "is nested too deeply, or holds more than plain data",
+      },
+    ]);
+  }
   const kind = copy.kind;
   if (typeof kind !== "string" || !kinds.includes(kind))
     throw new InputError(source, [
       { key: "kind", message: `must be one of: ${kinds.join(", ")}` },
     ]);
-  const problems = check(`contract-${kind}`, copy).map((problem) =>
-    problem.key === "depends_on"
-      ? {
-          key: "depends_on",
-          message: "is not supported yet; run the contracts in order",
-        }
-      : problem,
+  const problems = check(`contract-${kind}`, copy, { trusted: true }).map(
+    (problem) =>
+      problem.key === "depends_on"
+        ? {
+            key: "depends_on",
+            message: "is not supported yet; run the contracts in order",
+          }
+        : problem,
   );
   if (problems.length) throw new InputError(source, problems);
   const contract = copy as unknown as Contract;
-  const conflicts = findConflicts(contract, contract.cwd ?? cwd);
+  contract.cwd = resolve(contract.cwd ?? cwd);
+  const conflicts = findConflicts(contract);
   if (conflicts.length) throw new InputError(source, conflicts);
   return contract;
 }
@@ -68,9 +78,19 @@ function inside(path: string, parent: string): boolean {
   return way !== ".." && !way.startsWith("../");
 }
 
+/** The directories of a glob before its first wildcard. */
+function beforeGlob(target: string): string {
+  const parts = target.split("/");
+  const wild = parts.findIndex((part) => /[*?[{(!]/.test(part));
+  return wild < 0 ? target : parts.slice(0, wild).join("/") || ".";
+}
+
 /** Finds fields that are valid alone but not together. */
-function findConflicts(contract: Contract, cwd: string): Problem[] {
+function findConflicts(contract: Contract): Problem[] {
   const problems: Problem[] = [];
+  const { cwd } = contract;
+  if (cwd.split("/").includes(".git"))
+    problems.push({ key: "cwd", message: "must not be inside .git" });
   const read = contract.read ?? ["."];
   const deny = (contract.deny ?? []).map((path) => resolve(cwd, path));
   const denied = (path: string) => deny.some((entry) => inside(path, entry));
@@ -98,6 +118,31 @@ function findConflicts(contract: Contract, cwd: string): Problem[] {
         });
       if (denied(resolve(cwd, path)))
         problems.push({ key: `${key}[${i}]`, message: "is also in deny" });
+    }
+
+  if (contract.kind === "locate")
+    for (const [i, target] of contract.targets.entries()) {
+      const start = resolve(cwd, beforeGlob(target));
+      const key = `targets[${i}]`;
+      if (denied(start)) problems.push({ key, message: "is also in deny" });
+      else if (
+        !read
+          .map((path) => resolve(cwd, path))
+          .some((path) => inside(start, path) || inside(path, start))
+      )
+        problems.push({ key, message: "is outside read" });
+    }
+  else
+    for (const [i, path] of (contract.scratch ?? []).entries()) {
+      const full = resolve(cwd, path);
+      const lost = contract.write.find((file) =>
+        inside(resolve(cwd, file), full),
+      );
+      if (lost !== undefined && path !== ".")
+        problems.push({
+          key: `scratch[${i}]`,
+          message: `holds the write path "${lost}", but scratch is never committed`,
+        });
     }
 
   for (const [name, own] of [
