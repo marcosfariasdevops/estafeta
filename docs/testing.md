@@ -35,6 +35,12 @@ The package depends on itself through `link:`, so `pnpm exec estafeta` runs the 
 
 CI runs the gate on the lowest Node version that `package.json` accepts. `.github/workflows/ci.yml` and this file are listed in `own` in `.standard.toml`, so repo-standard no longer updates them; port its changes by hand.
 
+## Hostile-workspace suite
+
+`pnpm test:hostile` attacks the sandbox with prepared workspaces and prints pass or fail per case. It needs Linux, git, curl, a network connection and ai-jail in `PATH` (or `AI_JAIL=<path>`). It uses a throwaway home with fake secrets, runs no harness and spends no quota. CI does not run it, because the runner has no ai-jail.
+
+A case marked with a reason is a known gap from [ai-jail-gaps.md](spikes/ai-jail-gaps.md) and does not fail the suite. `HOSTILE_LAYOUT=default` runs the same attacks against ai-jail's own defaults; many work there.
+
 ## Review tiers
 
 `python3 scripts/check/review_tier.py --pr <n>` prints `tier=`, `agent=`, `reason=`, `review=` and `since=`. It labels the pull request `review:<tier>`:
