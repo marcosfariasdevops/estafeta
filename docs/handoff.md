@@ -20,18 +20,21 @@ Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 | --- | --- | --- |
 | 1 | [Bootstrap](https://github.com/marcosfariasdevops/estafeta/milestone/1) | #1 rulesets and hooks, #2 TypeScript skeleton, #3 architecture and glossary, #20 telemetry ADR |
 | 2 | [Runtime spike: acpx inside ai-jail](https://github.com/marcosfariasdevops/estafeta/milestone/2) | #4 acpx CLI × five harnesses, #5 harness × backend, #6 embedded `acpx/runtime`, #7 hostile-workspace suite, #8 ADR sandbox strategy, #9 ADR backends and billing, #21 estimator spike, #34 skill activation per harness |
-| 3 | [Profiles and contracts](https://github.com/marcosfariasdevops/estafeta/milestone/3) | #10 profile schema, #11 contract schemas, #12 `validate` and `profiles` |
+| 3 | [Profiles and contracts](https://github.com/marcosfariasdevops/estafeta/milestone/3) | #10 profile schema, #11 contract schemas, #12 `validate` and `profiles`, #48 privacy rules per repository |
 | 6 | [Telemetry, pricing and token estimation](https://github.com/marcosfariasdevops/estafeta/milestone/6) | #22 recorder, #23 pricing, #24 estimators. Start #22 after #2 and #20. |
-| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics, #35 agent observations |
-| 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit |
+| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics, #35 agent observations, #49 worktree lock and crash recovery, #50 retention and `clean`, #51 `init`, #52 package and release workflow. Version 0.1 follows. |
+| 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit, #53 long runs over MCP. Version 0.2 follows. |
 | 7 | [Bench and compare](https://github.com/marcosfariasdevops/estafeta/milestone/7) | #25 locate suite, #26 report, #30 metered spending ceiling. Start after locate. |
 | 8 | [Skills by model and contract kind](https://github.com/marcosfariasdevops/estafeta/milestone/8) | #36 trusted sources and staging, #37 delivery and activation per harness. Start after milestones 4 and 6. |
 | 9 | [Trials and local evidence](https://github.com/marcosfariasdevops/estafeta/milestone/9) | #38 ADR trials and evidence, #27 implement bench fixtures, #39 trial runner, #40 compare and adopt, #41 local recommendations. Start after milestones 5, 7 and 8. |
-| 10 | [Shared evidence and results site](https://github.com/marcosfariasdevops/estafeta/milestone/10) | #42 evidence format, #43 publish with consent, #44 ranked results site, #45 shared evidence in recommendations. Start after milestone 9. |
+| 10 | [Shared evidence and results site](https://github.com/marcosfariasdevops/estafeta/milestone/10) | #42 evidence format, #43 publish with consent, #44 ranked results site, #45 shared evidence in recommendations, #54 review gate for outside authors. Start after milestone 9. |
 
 The milestone numbers are identifiers. The locate benchmark can proceed alongside implement.
 
 - The executor (#13) requires caller authorization before any metered session, including fallback and review. Over MCP, the person who registers the server must also start it with `--allow-metered`.
+- Version 1 supports Linux only.
+- Privacy rules in the user config (#48) say which providers may receive a repository's code. They also hold for fallback, review and trials.
+- The workspace and all of `.git` are read-only in the jail, except `write` and `scratch` paths. Each run gets its own harness state with only the login, never the host's own directory. Permissions deny by default. Everything that leaves the jail is untrusted.
 - Locate verifies target membership and quoted lines. Raw failure output requires explicit opt-in.
 - Implement starts with a clean worktree and index, on a branch the caller created. The diff guard covers git-ignored files; a check writes build output only to `scratch` paths. `next-profile` runs one extra attempt after `max_attempts`. estafeta commits outside the jail with git hooks disabled. #11 defines the terminal statuses and #19 decides commit eligibility. Dependency scheduling is deferred to batches.
 - Reports distinguish measured session duration from unknown model time. Estimated input tokens are a lower bound. Benchmarks match each reference location once, check the spending ceiling before each run and disclose any overrun by the last run.
@@ -79,6 +82,8 @@ Later milestones, not published yet. Plan them once milestone 2 has answers:
   - The docs say it is not a sandbox.
   - The Claude adapter loads project and local Claude settings, so workspace skills with `allowed-tools` can pre-approve tools before acpx sees the request.
   - Usage arrives only when the adapter sends it.
+  - If `onPermissionRequest` throws or returns nothing, the configured policy and mode decide, so the base must be `deny-all`. `fs/*` and terminal operations follow the client's permission mode.
+  - It does not guarantee cleanup after its host process dies (`docs/runtime-process-lifecycle.md`).
 
 ### ai-jail
 
@@ -90,6 +95,12 @@ Later milestones, not published yet. Plan them once milestone 2 has answers:
   - environment: `--env NAME`;
   - inspection: `--dry-run`.
 - A private tmpfs `$HOME` by default; the environment is filtered to an allow-list.
+- Defaults that are too open for estafeta (from its README, to confirm in #4 and #7):
+  - the project directory is writable;
+  - `--protect-git-metadata` leaves objects, refs and the index writable;
+  - `--allow-host` is added to the harness and package registry hosts; use `--no-network --allow-host HOST` with `--no-toolchains`;
+  - for a known harness command, the host's own state directory is mounted for writing; `--no-agent-state` turns it off.
+- Also useful: `--rw-map SOURCE:DEST`, `--rlimit` (per process), `--cpus`, `capabilities --json`, `status --json` (`docs/WRAPPER_INTEGRATION.md`).
 - Its goal is "to prevent accidents"; it is not a defence against attackers.
 - Use it as an external binary only, never vendored, so its GPL does not apply to estafeta.
 - To check in #4:
