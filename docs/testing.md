@@ -39,7 +39,7 @@ CI runs the gate on the lowest Node version that `package.json` accepts. `.githu
 
 `pnpm test:hostile` attacks the sandbox with prepared workspaces and prints pass or fail per case. It needs Linux, git, curl, a network connection and ai-jail in `PATH` (or `AI_JAIL=<path>`). It uses a throwaway home with fake secrets, runs no harness and spends no quota. CI does not run it, because the runner has no ai-jail.
 
-A case marked with a reason is a known gap from [ai-jail-gaps.md](spikes/ai-jail-gaps.md) and does not fail the suite. `HOSTILE_LAYOUT=default` runs the same attacks against ai-jail's own defaults; many work there.
+A case marked with a reason is a known gap from [ai-jail-gaps.md](spikes/ai-jail-gaps.md) and does not fail the suite. `HOSTILE_LAYOUT=default` runs the same attacks against ai-jail's own defaults; many work there. `HOSTILE_LAYOUT=srt SRT=<path of its dist/cli.js>` runs them against Anthropic's `srt`, which needs `rg` and `socat` in `PATH`.
 
 ## Review tiers
 

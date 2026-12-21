@@ -22,7 +22,7 @@ The workspace needs the `Global` region enabled in its privacy settings for `dee
 
 The key reaches the jail as an environment variable, with `--env NAME` and never as an argument. The base URL is `https://opencode.ai/inference/go` plus a path per API.
 
-**OpenCode** needs only a model id that starts with `opencode-go/`, and either its own login (see [acpx-ai-jail.md](acpx-ai-jail.md#flags)) or the Go key in `OPENCODE_API_KEY`. With the variable and no login file it answered; without both, the model is not offered.
+**OpenCode** needs only a model id that starts with `opencode-go/`, and either its own login (see [acpx-ai-jail.md](acpx-ai-jail.md#flags)) or the Go key in `OPENCODE_API_KEY`. With the variable and no login file it answered (`node run.mjs opencode noauth --model opencode-go/deepseek-v4.1-flash --hosts opencode.ai --env OPENCODE_API_KEY`, with the key in the environment); without both, the model is not offered. Once, in #8, it did not offer the Go models although the login was there, and the same command worked afterwards.
 
 **Codex**, in `~/.codex/config.toml`. No `auth.json` is needed.
 
@@ -70,7 +70,7 @@ ai-jail 3.10.1 has `--secret KEY=host`: the jail sees a placeholder, and the pro
 ```sh
 ai-jail --clean --no-save-config --exec --no-network --allow-host opencode.ai \
   --env OPENCODE_API_KEY --secret OPENCODE_API_KEY=opencode.ai -- \
-  sh -c 'curl -H "Authorization: Bearer $OPENCODE_API_KEY" https://opencode.ai/inference/go/v1/usage'
+  sh -c 'curl -w "%{http_code}" -H "Authorization: Bearer $OPENCODE_API_KEY" https://opencode.ai/inference/go/v1/usage'
 ```
 
 Go answered 401, and 200 to the same request with the real key outside the jail. Over HTTPS the proxy sees only a tunnel, so the placeholder goes through unchanged.

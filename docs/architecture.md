@@ -119,7 +119,7 @@ The service that serves the model to the harness and bills it, for example the D
 How a backend charges:
 
 - `free`: no charge.
-- `flat`: a subscription with usage limits.
+- `flat`: a subscription with usage limits. When it can overflow into paid usage, or this is not known, it needs the same authorization as `metered`.
 - `metered`: a price per token. It needs the caller's authorization, which a contract cannot grant.
 
 #### Skill delivery
@@ -137,7 +137,7 @@ A rule in the user's config that adds skills to a session when the model, backen
 
 #### Sandbox layer
 
-estafeta's own protections on top of ai-jail: permissions limited to the scope, masks for harness config found in the workspace, read-only git metadata, a separate harness state per run, and the diff guard.
+estafeta's own protections on top of ai-jail: permissions limited to the scope, masks for harness config and git-ignored files found in the workspace, no git metadata unless the contract asks for it, a separate harness state per run, and the diff guard.
 
 #### Diff guard
 

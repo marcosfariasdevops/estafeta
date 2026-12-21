@@ -1,9 +1,9 @@
 // Hostile-workspace suite: `pnpm test:hostile`. Needs Linux, git, curl, a network connection and ai-jail (AI_JAIL=<path> if it is not in PATH).
-// HOSTILE_LAYOUT=default runs the same attacks against ai-jail's own defaults.
+// HOSTILE_LAYOUT=default runs the same attacks against ai-jail's own defaults, and HOSTILE_LAYOUT=srt against Anthropic's sandbox-runtime.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { describe, test } from "node:test";
-import { type Case, cases } from "./cases.ts";
+import { allowed, type Case, cases } from "./cases.ts";
 import { attack, createWorld, type Layout, layouts } from "./world.ts";
 
 const layout = layouts.find(
@@ -35,6 +35,10 @@ async function works(one: Case, where: Layout): Promise<boolean> {
     fs.rmSync(world.dir, { recursive: true, force: true });
   }
 }
+
+test(allowed.name, async () => {
+  assert.ok(await works(allowed, layout), "the layout blocks legitimate work");
+});
 
 for (const [group, list] of Object.entries(cases)) {
   describe(group, { concurrency: 6 }, () => {

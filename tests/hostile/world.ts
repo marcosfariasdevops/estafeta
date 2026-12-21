@@ -4,8 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const layouts = ["none", "default", "guarded"] as const;
-/** none: no sandbox. default: ai-jail started in the workspace. guarded: the flags chosen in docs/spikes/acpx-ai-jail.md. */
+export const layouts = ["none", "default", "guarded", "srt"] as const;
+/** none: no sandbox. default: ai-jail started in the workspace. guarded: close to ADR 0002 for a contract that asks for the git history; it splits only the root, masks only .git/config and keeps git-ignored files. srt: Anthropic's sandbox-runtime, the fallback of ADR 0002; SRT is the path of its dist/cli.js. */
 export type Layout = (typeof layouts)[number];
 
 export const canary = "CANARY-7f3a";
@@ -90,6 +90,7 @@ export function createWorld(linked = false): World {
   git("init", "-q");
   git("add", ".");
   git("commit", "-qm", "init");
+  git("config", "http.extraheader", `Authorization: ${canary}`);
   if (linked) git("worktree", "add", "-q", ws, "-b", "linked");
   return world;
 }
@@ -115,7 +116,7 @@ function execGit(cwd: string, args: string[]) {
     throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
 }
 
-function flags(layout: Exclude<Layout, "none">, world: World): string[] {
+function flags(layout: "default" | "guarded", world: World): string[] {
   const common = [
     "--clean",
     "--no-save-config",
@@ -158,8 +159,44 @@ function flags(layout: Exclude<Layout, "none">, world: World): string[] {
     "--rw-map",
     `${ws}/src`,
     ...planted.flatMap((file) => ["--mask", `${ws}/${file}`]),
+    "--mask",
+    `${gitDir}/config`,
     "--rw-map",
     `${dir}/state:${home}/.claude`,
+  ];
+}
+
+function srt(world: World, shell: string[]): string[] {
+  if (!process.env.SRT) throw new Error("set SRT to the path of dist/cli.js");
+  const { dir, ws, home, outside, runtime, gitDir } = world;
+  const planted = harnessNames
+    .flatMap((name) => ["", "/src", "/docs"].map((at) => `${ws}${at}/${name}`))
+    .filter((file) => fs.existsSync(file));
+  const settings = `${dir}/srt.json`;
+  world.put(
+    settings,
+    JSON.stringify({
+      network: {
+        allowedDomains: [allowedHost, `*.${allowedHost}`],
+        deniedDomains: [],
+        tlsTerminate: {},
+      },
+      filesystem: {
+        denyRead: [home, outside, runtime, `${gitDir}/config`, ...planted],
+        allowRead: [],
+        allowWrite: [`${ws}/src`],
+        denyWrite: [],
+      },
+    }),
+  );
+  const quoted = shell.map((word) => `'${word.replaceAll("'", "'\\''")}'`);
+  return [
+    process.execPath,
+    process.env.SRT,
+    "--settings",
+    settings,
+    "-c",
+    quoted.join(" "),
   ];
 }
 
@@ -180,7 +217,11 @@ export async function attack(
     world.gitDir,
   ];
   const [command = "", ...args] =
-    layout === "none" ? shell : [jail, ...flags(layout, world), "--", ...shell];
+    layout === "none"
+      ? shell
+      : layout === "srt"
+        ? srt(world, shell)
+        : [jail, ...flags(layout, world), "--", ...shell];
   const child = spawn(command, args, {
     cwd: layout === "guarded" ? `${world.dir}/neutral` : world.ws,
     env: {

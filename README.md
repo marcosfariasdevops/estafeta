@@ -10,7 +10,7 @@ An orchestrator (a person, Claude Code, Codex, Antigravity, OpenCode, DeepSeek H
 - **Profiles.** A profile names a model, the harness that runs it, the backend that bills it (for example DeepSeek in DeepSeek Harness on an OpenCode Go subscription or on the per-token DeepSeek API), the skills and MCP servers it gets, and its sandbox policy.
 - **Native first.** Skills and MCP servers reach each harness the way that harness loads its own; text injected into the prompt is only a fallback.
 - **Two interfaces.** A CLI and an MCP server with the same contracts.
-- **Sandboxed.** ai-jail around acpx and every agent it starts, plus estafeta's own layer (path-scoped permissions, masks for harness config in the workspace, read-only git metadata, a post-run diff guard).
+- **Sandboxed.** ai-jail around acpx and every agent it starts, plus estafeta's own layer (path-scoped permissions, masks for harness config in the workspace, no git metadata unless the contract asks for it, a post-run diff guard).
 
 ## Requirements
 
