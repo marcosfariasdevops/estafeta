@@ -155,6 +155,8 @@ test("a path outside the workspace, in .git or with a wildcard is refused", () =
     "a\u{2028}/../x",
     "{..,x}/y",
     "{.git,x}/config",
+    "@(.git)/config",
+    "{a,@(..)}/x",
   ])
     refused({ ...locate, targets: [path] }, "targets[0]", /relative/);
 });
@@ -216,6 +218,7 @@ test("a target without a wildcard cannot hold more than read", () => {
     ["src/lib", "src"],
     ["src/lib", "."],
     ["src/lib", "src/"],
+    ["app/(marketing)/blog", "app/(marketing)"],
   ])
     refused(
       { ...locate, read: [read], targets: [target] },

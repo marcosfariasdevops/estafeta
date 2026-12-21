@@ -81,7 +81,7 @@ function inside(path: string, parent: string): boolean {
 /** The directories of a glob before its first wildcard. */
 function beforeGlob(target: string): string {
   const parts = target.split("/");
-  const wild = parts.findIndex((part) => /[*?[{(!]/.test(part));
+  const wild = parts.findIndex((part) => /[*?[{]|[@+!]\(/.test(part));
   return wild < 0 ? target : parts.slice(0, wild).join("/") || ".";
 }
 
