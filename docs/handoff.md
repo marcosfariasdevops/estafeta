@@ -8,9 +8,11 @@ A public, Apache-2.0, TypeScript tool that hands **contracts** (never free promp
 
 ## Where to start
 
-1. Milestone 1 sets up the package skeleton (#2), the architecture overview (#3) and the telemetry model ([ADR 0004](adr/0004-telemetry-and-metrics.md), #20). Then start the runtime spikes with #4 and #5.
-2. Collect in every live spike sample the fields ADR 0004 lists. Pin tested versions and record which adapters expose individual model calls.
-3. Use the spike evidence for the sandbox and billing ADRs before building the executor.
+Milestones 1 and 2 are done. The next one is milestone 3.
+
+1. Read the decisions of milestone 2: [ADR 0002, sandbox](adr/0002-sandbox-strategy.md) and [ADR 0003, backends and billing](adr/0003-backends-and-billing.md). The evidence is in `docs/spikes/`.
+2. Start milestone 3 with the profile schema (#10) and the contract schemas (#11).
+3. Before the executor (#13), run the harnesses in `srt` (#75), because the result can change the choice of sandbox.
 
 Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 
@@ -33,10 +35,10 @@ In working order; the number is only the GitHub identifier.
 
 The locate benchmark can proceed alongside implement.
 
-- The executor (#13) requires caller authorization before any metered session, including fallback and review. Over MCP, the person who registers the server must also start it with `--allow-metered`.
+- The executor (#13) requires caller authorization before any metered session, including fallback and review. A `flat` backend needs it too, unless the user has set that its plan refuses at the limit (ADR 0003). Over MCP, the person who registers the server must also start it with `--allow-metered`.
 - Version 1 supports Linux only.
 - Privacy rules in the user config (#48) say which providers may receive a repository's code. They also hold for fallback, review and trials.
-- The workspace and all of `.git` are read-only in the jail, except `write` and `scratch` paths. Each run gets its own harness state with only the login, never the host's own directory. Permissions deny by default. Everything that leaves the jail is untrusted.
+- Only the contract's paths are in the jail: `read` paths read-only, `write` and `scratch` paths writable. `.git` and git-ignored files stay out unless the contract asks for them (ADR 0002). Each run gets its own harness state with only the login, without its refresh token, never the host's own directory. Permissions deny by default; commands are approved and recorded, because the mounts limit them. Everything that leaves the jail is untrusted.
 - Locate verifies target membership and quoted lines. Raw failure output requires explicit opt-in.
 - Implement starts with a clean worktree and index, on a branch the caller created. The diff guard covers git-ignored files; a check writes build output only to `scratch` paths. `next-profile` runs one extra attempt after `max_attempts`. estafeta commits outside the jail with git hooks disabled. #11 defines the terminal statuses and #19 decides commit eligibility. Dependency scheduling is deferred to batches.
 - Reports distinguish measured session duration from unknown model time. Estimated input tokens are a lower bound. Benchmarks match each reference location once, check the spending ceiling before each run and disclose any overrun by the last run.
@@ -52,7 +54,7 @@ Later milestones, not published yet. Plan them once milestone 2 has answers:
 - **Batches, background jobs and compare** (acpx has `compare`).
 - **repo-standard integration**: a thin skill that replaces `skills/delegate`.
 
-## Research notes (2026-12-21, from docs; verify in the spikes)
+## Research notes (2026-12-21, from docs, written before the spikes; where they differ, `docs/spikes/` is right)
 
 ### acpx
 
