@@ -32,7 +32,7 @@
     "target": {
       "description": "a path or glob relative to the workspace, without \"..\", \".\" or empty segments, and not inside .git",
       "type": "string",
-      "pattern": "^(?![/~])(?!([\\s\\S]*[/{},])?(\\.\\.|\\.git)([/{},]|$))(?!\\./)(?![\\s\\S]*/\\.(/|$))(?![\\s\\S]*//)[^\\p{Cc}\\p{Zl}\\p{Zp}]+$",
+      "pattern": "^(?![/~])(?!([\\s\\S]*([/{},|]|[?*+@!]\\())?(\\.\\.|\\.git)([/{},|)]|$))(?!\\./)(?![\\s\\S]*/\\.(/|$))(?![\\s\\S]*//)[^\\p{Cc}\\p{Zl}\\p{Zp}]+$",
       "maxLength": 4096
     },
     "timeout": {
@@ -184,6 +184,7 @@
         "type": "object",
         "properties": {
           "sources": {
+            "type": "array",
             "contains": {
               "const": "unknown"
             }

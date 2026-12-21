@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -33,15 +40,16 @@ const implement = {
 };
 
 let dir: string;
-const saved = process.env.XDG_STATE_HOME;
+const saved = { ...process.env };
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "estafeta-"));
   process.env.XDG_STATE_HOME = "/state";
+  process.env.XDG_CONFIG_HOME = "/config";
+  process.env.ESTAFETA_CONFIG = "/config/profiles.toml";
 });
 after(() => {
   rmSync(dir, { recursive: true });
-  if (saved === undefined) delete process.env.XDG_STATE_HOME;
-  else process.env.XDG_STATE_HOME = saved;
+  process.env = saved;
 });
 
 /** The problems of a contract, as `key: message`. */
@@ -155,6 +163,8 @@ test("a path outside the workspace, in .git or with a wildcard is refused", () =
     "a\u{2028}/../x",
     "{..,x}/y",
     "{.git,x}/config",
+    "@(.git)/config",
+    "{a,@(..)}/x",
   ])
     refused({ ...locate, targets: [path] }, "targets[0]", /relative/);
 });
@@ -216,6 +226,7 @@ test("a target without a wildcard cannot hold more than read", () => {
     ["src/lib", "src"],
     ["src/lib", "."],
     ["src/lib", "src/"],
+    ["app/(marketing)/blog", "app/(marketing)"],
   ])
     refused(
       { ...locate, read: [read], targets: [target] },
@@ -224,6 +235,39 @@ test("a target without a wildcard cannot hold more than read", () => {
     );
   for (const target of ["app/(..)photo/**", "notes (copy).git"])
     assert.deepEqual(problems({ ...locate, targets: [target] }), [], target);
+});
+
+test("the default and the real directory of the configuration are protected", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "estafeta-")));
+  const saved = { ...process.env };
+  try {
+    mkdirSync(join(dir, "dotfiles"));
+    mkdirSync(join(dir, "config", "estafeta"), { recursive: true });
+    writeFileSync(join(dir, "dotfiles", "profiles.toml"), "version = 1");
+    symlinkSync(
+      join(dir, "dotfiles", "profiles.toml"),
+      join(dir, "config", "estafeta", "profiles.toml"),
+    );
+    process.env.XDG_CONFIG_HOME = join(dir, "config");
+    delete process.env.ESTAFETA_CONFIG;
+    const own = /estafeta's own configuration/;
+    refused(
+      { ...locate, read: ["dotfiles"], targets: ["dotfiles"] },
+      "read[0]",
+      own,
+      dir,
+    );
+    process.env.ESTAFETA_CONFIG = "/other/profiles.toml";
+    refused(
+      { ...locate, read: ["config"], targets: ["config"] },
+      "read[0]",
+      own,
+      dir,
+    );
+  } finally {
+    process.env = saved;
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("scratch cannot hold a write path, because it is never committed", () => {
@@ -263,8 +307,8 @@ test("a hostile value is refused with a short, clean message", () => {
 
 test("estafeta's own state cannot be part of the scope", () => {
   const state = /estafeta's own state/;
-  refused(locate, "read", state, "/");
-  refused({ ...locate, cwd: "/" }, "read", state);
+  refused({ ...locate, deny: ["config"] }, "read", state, "/");
+  refused({ ...locate, deny: ["config"], cwd: "/" }, "read", state);
   refused(
     { ...locate, read: ["state/estafeta/ledger"], targets: ["state/**"] },
     "read[0]",
@@ -277,6 +321,13 @@ test("estafeta's own state cannot be part of the scope", () => {
     state,
     "/",
   );
-  assert.deepEqual(problems({ ...locate, deny: ["state/estafeta"] }, "/"), []);
+  const own = ["state/estafeta", "config"];
+  assert.deepEqual(problems({ ...locate, deny: own }, "/"), []);
+  refused(
+    { ...implement, read: ["src"], write: ["config/x"] },
+    "write[0]",
+    /estafeta's own configuration/,
+    "/",
+  );
   assert.deepEqual(problems({ ...locate, read: ["src"] }, "/"), []);
 });

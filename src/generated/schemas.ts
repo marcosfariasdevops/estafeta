@@ -1,6 +1,79 @@
 // Generated from schemas/ by scripts/dev/schema-types.ts. Do not edit.
 
 /**
+ * The program that runs the model.
+ */
+export type Harness = "opencode" | "codex" | "claude" | "antigravity" | "deepseek-harness";
+/**
+ * What the plan does after its limit. Only "refuse" runs without the caller's authorization. Left out, it is "unknown".
+ */
+export type Overflow = "refuse" | "metered" | "unknown";
+/**
+ * How the service charges.
+ */
+export type Billing = "free" | "flat" | "metered";
+/**
+ * Either a command that runs in the jail, or a URL.
+ */
+export type McpServer = {
+  [k: string]: unknown;
+} & {
+  /**
+   * a command on one line
+   */
+  command?: string;
+  args?: string[];
+  /**
+   * Variables the command gets from the environment of estafeta.
+   *
+   * Items: the name of an environment variable in capitals, never its value
+   */
+  env?: string[];
+  /**
+   * an https URL without user or query
+   */
+  url?: string;
+};
+/**
+ * Adds skills to the sessions it matches. A field that is left out matches everything.
+ */
+export type SkillRule = {
+  [k: string]: unknown;
+} & {
+  /**
+   * a glob on one line
+   */
+  model?: string;
+  /**
+   * a glob on one line
+   */
+  backend?: string;
+  /**
+   * a glob on one line
+   */
+  harness?: string;
+  /**
+   * @minItems 1
+   */
+  kinds?: SessionKind[];
+  /**
+   * Skills the harness can load.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  available?: string[];
+  /**
+   * Skills estafeta loads at session start.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  active?: string[];
+};
+/**
+ * What a session does.
+ */
+export type SessionKind = "locate" | "implement" | "review";
+/**
  * Result of an implement contract.
  */
 export type ImplementResult = {
@@ -59,10 +132,218 @@ export type Observations = Observation[];
 export type ReviewOutcome = "approve" | "changes" | "unclear" | "skipped" | "not_run";
 
 export interface Schemas {
+  "config.schema.json": Config;
   "contract-implement.schema.json": ImplementContract;
   "contract-locate.schema.json": LocateContract;
   "result-implement.schema.json": ImplementResult;
   "result-locate.schema.json": LocateResult;
+}
+/**
+ * The user's configuration, read from $XDG_CONFIG_HOME/estafeta/profiles.toml.
+ */
+export interface Config {
+  /**
+   * Version of the format.
+   */
+  version: 1;
+  /**
+   * Named choices of who does the work.
+   */
+  profiles?: {
+    [k: string]: Profile;
+  };
+  /**
+   * Other names for profiles, which a contract can use instead.
+   */
+  tiers?: {
+    /**
+     * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+     */
+    [k: string]: string;
+  };
+  /**
+   * Services that serve models. The name of a harness stands for that harness's own login.
+   */
+  backends?: {
+    opencode?: Login;
+    codex?: Login;
+    claude?: Login;
+    antigravity?: Login;
+    [k: string]: Backend | Login | undefined;
+  };
+  /**
+   * MCP servers a profile can use.
+   */
+  mcp?: {
+    [k: string]: McpServer;
+  };
+  /**
+   * Sandbox policies. "default" applies to a profile that names none.
+   */
+  sandbox?: {
+    [k: string]: SandboxPolicy;
+  };
+  /**
+   * Rules that add skills. Every rule that matches applies.
+   */
+  skill_rules?: SkillRule[];
+}
+/**
+ * Who does the work.
+ */
+export interface Profile {
+  harness: Harness;
+  /**
+   * a model id on one line
+   */
+  model: string;
+  /**
+   * a reasoning effort in lower case, as the harness names it
+   */
+  effort?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  backend?: string;
+  skills?: SkillLists;
+  /**
+   * Names of MCP servers.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  mcp?: string[];
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  sandbox?: string;
+  /**
+   * Profiles to try next, in order.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  fallbacks?: string[];
+  /**
+   * a name and an e-mail address, such as "Model <noreply@example.com>"
+   */
+  co_author?: string;
+}
+export interface SkillLists {
+  /**
+   * Skills the harness can load.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  available?: string[];
+  /**
+   * Skills estafeta loads at session start.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  active?: string[];
+  /**
+   * Skills this profile never gets, whatever a rule says.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  exclude?: string[];
+}
+/**
+ * Settings for a harness's own login.
+ */
+export interface Login {
+  overflow?: Overflow;
+  /**
+   * a plan name on one line
+   */
+  plan?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  pricing?: string;
+}
+/**
+ * A service that serves models (ADR 0003).
+ */
+export interface Backend {
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  provider: string;
+  /**
+   * an https URL without user, query or trailing slash
+   */
+  base_url: string;
+  protocols: Protocols;
+  /**
+   * the name of an environment variable in capitals, never its value
+   */
+  key_env?: string;
+  billing: Billing;
+  overflow?: Overflow;
+  /**
+   * a plan name on one line
+   */
+  plan?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  pricing?: string;
+  /**
+   * Extra headers. "{run_id}" stands for the id of the run. Never a secret.
+   */
+  headers?: {
+    /**
+     * a header value on one line
+     */
+    [k: string]: string;
+  };
+}
+/**
+ * The APIs the service speaks, each with its path below base_url.
+ */
+export interface Protocols {
+  /**
+   * a path that starts with "/", or an empty text for the root
+   */
+  "openai-responses"?: string;
+  /**
+   * a path that starts with "/", or an empty text for the root
+   */
+  "openai-chat"?: string;
+  /**
+   * a path that starts with "/", or an empty text for the root
+   */
+  "anthropic-messages"?: string;
+}
+/**
+ * Limits of a run and hosts it may reach besides the model (ADR 0002).
+ */
+export interface SandboxPolicy {
+  memory_mb?: number;
+  /**
+   * Processes and threads at the same time.
+   */
+  tasks?: number;
+  /**
+   * 100 is one full CPU.
+   */
+  cpu_percent?: number;
+  file_size_mb?: number;
+  open_files?: number;
+  /**
+   * CPU time of each process.
+   */
+  cpu_seconds?: number;
+  /**
+   * Extra hosts, such as a package registry.
+   *
+   * Items: an exact host name in lower case, without scheme, port or wildcard
+   */
+  allow_hosts?: string[];
+  /**
+   * Run with limits per process only when there is no user systemd.
+   */
+  allow_without_cgroup?: boolean;
 }
 /**
  * Change files inside a scope, until a check passes and a review approves.
@@ -81,7 +362,7 @@ export interface ImplementContract {
    */
   id: string;
   /**
-   * Name of a profile, or of a tier that the user's configuration maps to one.
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
   profile: string;
   /**
@@ -151,7 +432,7 @@ export interface ImplementContract {
    */
   review?: "always" | "never";
   /**
-   * Profile of the review. Left out, it is the profile of the contract, in a new session.
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
   review_profile?: string;
   /**
@@ -176,7 +457,7 @@ export interface LocateContract {
    */
   id: string;
   /**
-   * Name of a profile, or of a tier that the user's configuration maps to one.
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
   profile: string;
   /**

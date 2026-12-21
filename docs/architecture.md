@@ -94,10 +94,32 @@ Rules that the schema alone cannot say:
 
 - Paths are relative to the workspace, without `..`, `.` segments or wildcards, and never inside a `.git`. `.` alone is the whole repository; `write` and `scratch` do not accept it. These rules check the text only: links are checked on the host before the run ([ADR 0002](adr/0002-sandbox-strategy.md)).
 - A `write` or `scratch` path cannot lie in `deny`, and `scratch` cannot hold a `write` path. A target must lie in `read` and outside `deny`; for a glob, this looks at the directories before its first wildcard. `history` needs the whole repository as `read` and an empty `deny`.
-- The scope cannot include the directory where estafeta keeps its own state, unless `deny` covers it.
+- The scope cannot include the directories of estafeta's own state and configuration, unless `deny` covers them.
 - An unknown field is an error, so a contract cannot carry a billing authorization or a privacy rule. `depends_on` is refused until batches exist.
 
 A result carries a run status, and an `implement` result also the outcome of its review. It has a `commit` only when the run succeeded and the review approved or was skipped. A token count always names its sources, and an unknown one has no value. Validation of a result stops at the first problem, because the agent can make it as large as it likes.
+
+## Profiles
+
+The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.config` by default); `ESTAFETA_CONFIG` replaces it with another absolute path. It is never read from a workspace, and a contract cannot include its directory in the scope. The schema is [`schemas/config.schema.json`](../schemas/config.schema.json), a complete example [`examples/profiles.toml`](../examples/profiles.toml).
+
+| Table | Holds |
+| --- | --- |
+| `profiles.<name>` | `harness` and `model` (required), `effort`, `backend`, `skills` (`available`, `active`, `exclude`), `mcp`, `sandbox`, `fallbacks`, `co_author` |
+| `tiers` | other names for profiles, which a contract can use |
+| `backends.<name>` | a service: `provider`, `base_url`, `protocols`, `key_env`, `billing`, `overflow`, `plan`, `pricing`, `headers` ([ADR 0003](adr/0003-backends-and-billing.md)). The name of a harness stands for its own login and takes only `overflow`, `plan` and `pricing` |
+| `mcp.<name>` | an MCP server: `command`, `args` and `env` (names only), or `url` |
+| `sandbox.<name>` | limits of a run, extra hosts, and whether it may run without a cgroup. `default` applies to a profile that names none |
+| `skill_rules` | globs for `model`, `backend` and `harness`, a list of `kinds`, and the skills to add |
+
+Keys stay in environment variables, which the configuration names in capitals. Values that look like a key are refused in headers and MCP servers. This finds common mistakes, not every secret.
+
+Resolving a profile for a session kind (`locate`, `implement` or `review`) gives one session and its fallbacks:
+
+- **Billing.** Each session says how it is billed and whether it needs the caller's authorization: always for `metered`, and for `flat` unless `overflow` is `refuse`. Resolution only reports this; the executor enforces it. For a harness's own login the billing follows from the kind of login. A login that is missing, or that estafeta does not recognize, counts as `metered`.
+- **Fallbacks.** Each fallback is followed by its own fallbacks, and no profile appears twice. A cycle is an error.
+- **Skills.** Every rule that matches applies on top of the profile. A review session gets neither the skills of the profile nor those of a rule without `kinds`, only those of rules that name `review`. `exclude` wins over `active`, and `active` over `available`. The glob for `model` also matches the part after the last `/`, so `deepseek-*` covers `opencode-go/deepseek-v4.1-flash`.
+- **Endpoint.** The harness takes the first protocol it knows among those of the backend. OpenCode reaches its own services without one, and with a backend its model must start with `opencode-go/`, and Antigravity uses only its login.
 
 ## Glossary
 
