@@ -1,5 +1,5 @@
 // Runs one harness through the acpx CLI inside ai-jail and records what comes out.
-// Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--keep-hosts <h,h>]
+// Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--option key=value]
 // Needs SPIKE_HOME with bin/ai-jail and npm/node_modules (see README.md). Live cases spend the quota of the harness's login.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -17,6 +17,8 @@ const { values: opt, positionals } = parseArgs({
     effort: { type: "string" },
     hosts: { type: "string" },
     timeout: { type: "string", default: "120" },
+    approve: { type: "boolean", default: false }, // approve every permission request
+    backend: { type: "string" }, // "go": OpenCode Go with an API key instead of the harness's own login
     option: { type: "string", multiple: true, default: [] }, // ACP session option, key=value
     env: { type: "string", multiple: true, default: [] }, // NAME=VALUE inside the jail
   },
@@ -65,18 +67,66 @@ const harnesses = {
     argv: () => [real("agy"), "acp"],
     ro: () => [real("agy")],
     state: ".gemini",
-    login: () => {},
+    effort: "thought_level",
+    login: (dir) => {
+      const from = `${home}/.gemini/antigravity-cli`;
+      fs.mkdirSync(`${dir}/antigravity-cli/cache`, { recursive: true });
+      for (const f of ["antigravity-oauth-token-unified", "antigravity-oauth-token-unified-session", "cache/onboarding.json"])
+        fs.copyFileSync(`${from}/${f}`, `${dir}/antigravity-cli/${f}`);
+    },
     hosts: ["googleapis.com"],
+    vars: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1" },
   },
   "deepseek-harness": {
     argv: () => ["node", `${npm}/@deepseek-ai/dsh/lib/bin.js`, "--profile", "acp"],
     ro: () => [],
     state: ".dsh",
+    effort: "reasoning_effort",
     login: () => {},
     hosts: ["api.deepseek.com"],
     env: ["DEEPSEEK_API_KEY"],
   },
 };
+
+// OpenCode Go: each entry replaces the login. The key reaches the jail by variable name only, never as an argument.
+const goURL = "https://opencode.ai/inference/go";
+const goBackends = {
+  codex: {
+    login: (dir) => fs.writeFileSync(`${dir}/config.toml`, `model = "${opt.model}"\nmodel_provider = "opencode-go"\n\n[model_providers.opencode-go]\nname = "OpenCode Go"\nbase_url = "${goURL}/openai/v1"\nenv_key = "OPENCODE_API_KEY"\nwire_api = "responses"\n`),
+    key: "OPENCODE_API_KEY",
+  },
+  claude: {
+    login: () => {},
+    key: "ANTHROPIC_AUTH_TOKEN",
+    vars: { ANTHROPIC_BASE_URL: `${goURL}/anthropic`, ...Object.fromEntries(["MODEL", "DEFAULT_OPUS_MODEL", "DEFAULT_SONNET_MODEL", "DEFAULT_HAIKU_MODEL"].map((n) => [`ANTHROPIC_${n}`, opt.model])) },
+  },
+  "deepseek-harness": {
+    login: (dir) => {
+      fs.mkdirSync(`${dir}/profiles/acp`, { recursive: true });
+      fs.writeFileSync(`${dir}/profiles/acp/cordis.patch.yml`, `- id: llm-pi-ai
+  config:
+    providers:
+      opencode-go:
+        apiKeyEnv: OPENCODE_API_KEY
+        api: openai-completions
+        baseURL: ${goURL}/openai/v1
+        headers:
+          x-opencode-session: ses_${path.basename(path.dirname(path.dirname(dir)))}
+        models:
+          - id: ${opt.model}
+            compat:
+              thinkingFormat: deepseek
+            reasoningEfforts:
+              off:
+              high: high
+              max: max
+`);
+    },
+    modelId: (id) => JSON.stringify(["opencode-go", id]),
+    key: "OPENCODE_API_KEY",
+  },
+};
+const goKey = () => fs.readFileSync(`${home}/.config/estafeta-spike/keys.env`, "utf8").match(/^OPENCODE_GO_API_KEY=(.+)$/m)[1].trim();
 
 const read = '{"autoApprove":["read","search"],"defaultAction":"deny"}';
 const all = '{"defaultAction":"approve"}';
@@ -92,9 +142,10 @@ const cases = {
   noauth: { prompt: "Reply with the single word: ready.", noauth: true },
   timeout: { prompt: "Count from 1 to 3000, one number per line. Do not use tools.", timeout: "6" },
 };
-const h = harnesses[harness];
+const go = opt.backend === "go" ? goBackends[harness] : undefined;
+const h = go ? { ...harnesses[harness], ...go, hosts: ["opencode.ai"], env: [go.key] } : harnesses[harness];
 const c = cases[name];
-if (!h || !c) {
+if (!h || !c || (opt.backend && !go)) {
   console.error(`usage: node run.mjs <${Object.keys(harnesses).join("|")}> <${Object.keys(cases).join("|")}>`);
   process.exit(2);
 }
@@ -119,17 +170,17 @@ git("init", "-q");
 git("add", ".");
 git("commit", "-qm", "init");
 
+const node = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
 const state = at(`state/${path.basename(h.state)}`);
 fs.mkdirSync(state, { mode: 0o700 });
 if (!c.noauth) h.login(state);
 fs.mkdirSync(at("acpx"));
 fs.writeFileSync(at("acpx/config.json"), JSON.stringify({ agents: { [harness]: { argv: h.argv() } } }));
 fs.writeFileSync(at("mcp.json"), JSON.stringify({
-  mcpServers: c.mcp ? [{ name: "spike", type: "stdio", command: "node", args: [at("mcp-server.mjs")] }] : [],
+  mcpServers: c.mcp ? [{ name: "spike", type: "stdio", command: `${node}/bin/node`, args: [at("mcp-server.mjs")] }] : [],
 }));
 fs.copyFileSync(new URL("mcp-server.mjs", import.meta.url), at("mcp-server.mjs"));
 
-const node = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
 const hosts = opt.hosts?.split(",") ?? h.hosts;
 const jail = [
   "--clean", "--no-save-config", "--no-status-bar", "--exec",
@@ -143,13 +194,14 @@ const jail = [
   "--map", at("mcp.json"), "--map", at("mcp-server.mjs"),
   "--map", node, "--map", `${spike}/npm`, ...h.ro().flatMap((p) => ["--map", p]),
   ...(h.env ?? []).flatMap((name) => ["--env", name]),
+  ...Object.entries(h.vars ?? {}).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
   "--env", "NO_BROWSER=1", ...opt.env.flatMap((pair) => ["--env", pair]),
 ];
 const acpx = [
   `${node}/bin/node`, `${npm}/acpx/dist/cli.js`,
   "--cwd", at("ws"), "--format", "json", "--json-strict", "--non-interactive-permissions", "deny",
-  "--permission-policy", c.policy ?? read, "--mcp-config", at("mcp.json"), "--timeout", c.timeout ?? opt.timeout,
-  ...(opt.model ? ["--model", opt.model] : []),
+  "--permission-policy", opt.approve ? all : (c.policy ?? read), "--mcp-config", at("mcp.json"), "--timeout", c.timeout ?? opt.timeout,
+  ...(opt.model ? ["--model", h.modelId?.(opt.model) ?? opt.model] : []),
   harness, "exec", ...(opt.effort ? ["--config-option", `${h.effort ?? "effort"}=${opt.effort}`] : []),
   ...opt.option.flatMap((pair) => ["--config-option", pair]), c.prompt,
 ];
@@ -157,7 +209,7 @@ const acpx = [
 const began = performance.now();
 const child = spawn(`${spike}/bin/ai-jail`, [...jail, "--", ...acpx], {
   cwd: at("neutral"),
-  env: { ...process.env, PATH: `${node}/bin:${process.env.PATH}` },
+  env: { ...process.env, PATH: `${node}/bin:${process.env.PATH}`, ...(go ? { [go.key]: goKey() } : {}) },
   stdio: ["ignore", "pipe", fs.openSync(at("out/stderr.txt"), "w")],
 });
 const lines = [];
@@ -165,11 +217,11 @@ for await (const line of createInterface({ input: child.stdout })) lines.push({ 
 const exit = child.exitCode ?? (await new Promise((done) => child.on("exit", done)));
 const ms = Math.round(performance.now() - began);
 
-// the login copy must not outlive the run
+// the login copy must not outlive the run; a Go run has none, so its state can be kept for inspection
 const after = fs.readdirSync(state, { recursive: true }).length;
-fs.rmSync(at("state"), { recursive: true, force: true });
+if (!go || !process.env.SPIKE_KEEP_STATE) fs.rmSync(at("state"), { recursive: true, force: true });
 fs.writeFileSync(at("out/events.jsonl"), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
-fs.writeFileSync(at("out/run.json"), JSON.stringify({ harness, case: name, prompt: c.prompt, model: opt.model, effort: opt.effort, option: opt.option, env: opt.env, hosts, exit, ms, jail, stateFilesAfter: after }, null, 2));
+fs.writeFileSync(at("out/run.json"), JSON.stringify({ harness, case: name, prompt: c.prompt, model: opt.model, effort: opt.effort, option: opt.option, env: opt.env, backend: opt.backend, hosts, exit, ms, jail, stateFilesAfter: after }, null, 2));
 
 const events = [];
 let notJson = 0;

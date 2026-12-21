@@ -11,7 +11,7 @@ const ids = new Map();
 const clean = (value, key) => {
   if (Array.isArray(value)) return value.map((v) => clean(v));
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== "_claude/rateLimit").map(([k, v]) => [k, clean(v, k)]));
+    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== "_claude/rateLimit" && k !== "tier").map(([k, v]) => [k, clean(v, k)]));
   if (typeof value !== "string") return value;
   if (/^(sessionId|threadId|turnId|messageId|uuid)$/i.test(key ?? "")) {
     if (!ids.has(value)) ids.set(value, `id-${ids.size + 1}`);
