@@ -1,8 +1,8 @@
 # Spike: harnesses on OpenCode Go and the DeepSeek API
 
-Issue #5, run on 2026-12-21 with the setup of [acpx-ai-jail.md](acpx-ai-jail.md), on the same versions. Model: `deepseek-v4.1-flash`. Command: `node spikes/acpx-cli/run.mjs <harness> <case> --backend go --model deepseek-v4.1-flash`; for OpenCode, without `--backend` and with `--model opencode-go/deepseek-v4.1-flash --hosts opencode.ai`. Samples in `spikes/acpx-cli/samples/`: `opencode-*`, `*-go-*` and `deepseek-harness-*`.
+Issue #5, run on 2026-12-21 with the setup of [acpx-ai-jail.md](acpx-ai-jail.md), on the same versions. Model: `deepseek-v4.1-flash`. Command: `node spikes/acpx-cli/run.mjs <harness> <case> --backend go --model deepseek-v4.1-flash`; for OpenCode, without `--backend` and with `--model opencode-go/deepseek-v4.1-flash --hosts opencode.ai`. Samples in `spikes/acpx-cli/samples/`: `opencode-*` (recorded in #4 with `--effort low` and `models.dev` also open), `*-go-*` and `deepseek-harness-*`.
 
-**Answer: OpenCode, Codex, Claude Code and DeepSeek Harness all run on OpenCode Go**, inside ai-jail, with only `opencode.ai` open. One Go API key serves the last three. The DeepSeek API was not tried: there is no key for it yet.
+**Answer: OpenCode, Codex, Claude Code and DeepSeek Harness all run on OpenCode Go**, inside ai-jail, with only `opencode.ai` open. One Go API key serves all four. The DeepSeek API was not tried: there is no key for it yet.
 
 ## Harness and backend
 
@@ -22,7 +22,7 @@ The workspace needs the `Global` region enabled in its privacy settings for `dee
 
 The key reaches the jail as an environment variable, with `--env NAME` and never as an argument. The base URL is `https://opencode.ai/inference/go` plus a path per API.
 
-**OpenCode** needs no configuration: its own login (see [acpx-ai-jail.md](acpx-ai-jail.md#flags)) and a model id that starts with `opencode-go/`.
+**OpenCode** needs only a model id that starts with `opencode-go/`, and either its own login (see [acpx-ai-jail.md](acpx-ai-jail.md#flags)) or the Go key in `OPENCODE_API_KEY`. With the variable and no login file it answered; without both, the model is not offered.
 
 **Codex**, in `~/.codex/config.toml`. No `auth.json` is needed.
 
@@ -63,16 +63,28 @@ wire_api = "responses"
 
 `acpx --model '["opencode-go","deepseek-v4.1-flash"]'` selects it. With `api: anthropic-messages`, `baseURL: https://opencode.ai/inference/go/anthropic` and no `compat`, it works too. That variant and the runs without the session header used edited copies of the runner, which are not committed.
 
+### Keeping the key out of the jail
+
+ai-jail 3.10.1 has `--secret KEY=host`: the jail sees a placeholder, and the proxy puts the real value into requests to that host. Tried with `curl` in the jail:
+
+```sh
+ai-jail --clean --no-save-config --exec --no-network --allow-host opencode.ai \
+  --env OPENCODE_API_KEY --secret OPENCODE_API_KEY=opencode.ai -- \
+  sh -c 'curl -H "Authorization: Bearer $OPENCODE_API_KEY" https://opencode.ai/inference/go/v1/usage'
+```
+
+Go answered 401, and 200 to the same request with the real key outside the jail. Over HTTPS the proxy sees only a tunnel, so the placeholder goes through unchanged.
+
 ## Behaviour on Go
 
 - **Session header.** Go's documentation lists DeepSeek Harness as a client with incomplete session support. Runs were accepted with and without `x-opencode-session`, and both reused the cache: 5,888 of about 6,200 input tokens from the second model call on. Keep the header, because the documentation requires it.
 - **Codex** warns in the answer text: "Model metadata for `deepseek-v4.1-flash` not found. Defaulting to fallback metadata". The executor must not take this for the agent's answer. It also tries `chatgpt.com` and `github.com`; refusing them did no harm.
-- **Claude Code** adds a warning to the answer that auto mode charges for classifier requests on this endpoint. It reports a price in USD from its own table, which is wrong here: 0.063 for a one-word answer that costs about 0.0018 at Go's list price (11,385 input, 512 cache read and 77 output tokens). Its `model_usage` lists more tokens than the total of the turn, so there is a hidden call, as on its own subscription.
+- **Claude Code** adds a warning to the answer that auto mode charges for classifier requests on this endpoint. It reports a price in USD from its own table, which is wrong here: 0.063 for a one-word answer that costs about 0.0018 at Go's list price (11,385 input, 512 cache read and 77 output tokens). Its `model_usage` lists more tokens than the total of the turn, so there is a hidden call, as on its own subscription; with it the cost is about 0.0019. The executor must add up `model_usage`.
 - **Free models** are not part of Go: a request for one gives HTTP 400, "isn't included in OpenCode Go". The documentation says 403 for other harnesses.
 
 ### Time to first token
 
-One-word prompt at each harness's default effort, three runs each, one after the other, in ms from the start of ai-jail. The DeepSeek API is missing.
+One-word prompt, no effort set, so each harness used its own default (`medium` on Codex, `off` on DeepSeek Harness), three runs each, one after the other, in ms from the start of ai-jail. The DeepSeek API is missing.
 
 | Harness on Go | First chunk | Whole run |
 | --- | --- | --- |
@@ -94,7 +106,7 @@ Codex's first chunk is its own warning, not model output. Direct requests withou
  "tokens":{"input":38,"output":9,"reasoning":7,"cache_read":0,"cache_write_5m":0,"cache_write_1h":0}}}
 ```
 
-`allowance` was 60 % of `list_cost` in both requests. The documentation explains it: a request counts by the monthly limit of its model, and 60 USD is the reference. This model's limit on Go is 100 USD, so each dollar at list price counts as 0.60; the factor differs per model. This is the only exact figure for what a run takes from the subscription, and **no harness passes it on**. Without a proxy, the executor can only estimate it from tokens and prices.
+`allowance` was 60 % of `list_cost` in both requests. The documentation says that a request counts by the monthly limit of its model. This model's limit on Go is 100 USD, which fits a factor of 60 ÷ 100; that reading is ours. The factor differs per model, and may differ per plan. This is the only exact figure for what a run takes from the subscription, and **no harness passes it on**. Without a proxy, the executor can only estimate it from tokens and prices.
 
 Through ACP, Codex and Claude Code report the same token fields as on their own subscription. DeepSeek Harness reports only the size of the context; its session log has input, output and cache read per model call.
 

@@ -191,6 +191,18 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
 if (!c.noauth) h.login(state);
+// a run must not renew the login: that could invalidate the host's. An empty value stops Antigravity, a missing one also Codex
+for (const f of ["auth.json", ".credentials.json", "antigravity-cli/antigravity-oauth-token-unified"].map((f) => `${state}/${f}`)) {
+  if (harness === "opencode" || !fs.existsSync(f)) continue; // OpenCode's login is a key
+  let found = 0;
+  const text = JSON.stringify(JSON.parse(fs.readFileSync(f, "utf8")), (key, value) => {
+    if (!/^refresh_?token$/i.test(key)) return value;
+    found += 1;
+    return "removed";
+  });
+  if (!found) throw new Error(`no refresh token found in the login of ${harness}: its format changed`);
+  fs.writeFileSync(f, text);
+}
 fs.mkdirSync(at("acpx"));
 fs.writeFileSync(at("acpx/config.json"), JSON.stringify({ agents: { [harness]: { argv: h.argv() } } }));
 fs.writeFileSync(at("mcp.json"), JSON.stringify({
