@@ -57,7 +57,7 @@ const harnesses = {
       const fake = `${dir}.home`;
       const env = { PATH: process.env.PATH, HOME: fake, XDG_DATA_HOME: path.dirname(dir) };
       fs.mkdirSync(fake, { recursive: true });
-      const secret = execFileSync("opencode", ["auth", "export"], { stdio: ["ignore", "pipe", "ignore"] });
+      const secret = execFileSync("opencode", ["auth", "export", "opencode"], { stdio: ["ignore", "pipe", "ignore"] });
       execFileSync(real("opencode"), ["auth", "import", "--standalone"], { env, input: secret, stdio: ["pipe", "ignore", "pipe"] });
       fs.rmSync(fake, { recursive: true, force: true });
     },
@@ -173,6 +173,13 @@ git("commit", "-qm", "init");
 const node = path.dirname(path.dirname(fs.realpathSync(process.execPath)));
 const state = at(`state/${path.basename(h.state)}`);
 fs.mkdirSync(state, { mode: 0o700 });
+// the login copy must not outlive the run, also when it is interrupted; a Go run has none, so its state can be kept for inspection
+let child;
+process.on("exit", () => {
+  child?.kill("SIGKILL");
+  if (!go || !process.env.SPIKE_KEEP_STATE) fs.rmSync(at("state"), { recursive: true, force: true });
+});
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
 if (!c.noauth) h.login(state);
 fs.mkdirSync(at("acpx"));
 fs.writeFileSync(at("acpx/config.json"), JSON.stringify({ agents: { [harness]: { argv: h.argv() } } }));
@@ -197,17 +204,18 @@ const jail = [
   ...Object.entries(h.vars ?? {}).flatMap(([k, v]) => ["--env", `${k}=${v}`]),
   "--env", "NO_BROWSER=1", ...opt.env.flatMap((pair) => ["--env", pair]),
 ];
+const policy = opt.approve ? all : (c.policy ?? read);
 const acpx = [
   `${node}/bin/node`, `${npm}/acpx/dist/cli.js`,
   "--cwd", at("ws"), "--format", "json", "--json-strict", "--non-interactive-permissions", "deny",
-  "--permission-policy", opt.approve ? all : (c.policy ?? read), "--mcp-config", at("mcp.json"), "--timeout", c.timeout ?? opt.timeout,
+  "--permission-policy", policy, "--mcp-config", at("mcp.json"), "--timeout", c.timeout ?? opt.timeout,
   ...(opt.model ? ["--model", h.modelId?.(opt.model) ?? opt.model] : []),
   harness, "exec", ...(opt.effort ? ["--config-option", `${h.effort ?? "effort"}=${opt.effort}`] : []),
   ...opt.option.flatMap((pair) => ["--config-option", pair]), c.prompt,
 ];
 
 const began = performance.now();
-const child = spawn(`${spike}/bin/ai-jail`, [...jail, "--", ...acpx], {
+child = spawn(`${spike}/bin/ai-jail`, [...jail, "--", ...acpx], {
   cwd: at("neutral"),
   env: { ...process.env, PATH: `${node}/bin:${process.env.PATH}`, ...(go ? { [go.key]: goKey() } : {}) },
   stdio: ["ignore", "pipe", fs.openSync(at("out/stderr.txt"), "w")],
@@ -217,11 +225,9 @@ for await (const line of createInterface({ input: child.stdout })) lines.push({ 
 const exit = child.exitCode ?? (await new Promise((done) => child.on("exit", done)));
 const ms = Math.round(performance.now() - began);
 
-// the login copy must not outlive the run; a Go run has none, so its state can be kept for inspection
 const after = fs.readdirSync(state, { recursive: true }).length;
-if (!go || !process.env.SPIKE_KEEP_STATE) fs.rmSync(at("state"), { recursive: true, force: true });
 fs.writeFileSync(at("out/events.jsonl"), lines.map((l) => `${JSON.stringify(l)}\n`).join(""));
-fs.writeFileSync(at("out/run.json"), JSON.stringify({ harness, case: name, prompt: c.prompt, model: opt.model, effort: opt.effort, option: opt.option, env: opt.env, backend: opt.backend, hosts, exit, ms, jail, stateFilesAfter: after }, null, 2));
+fs.writeFileSync(at("out/run.json"), JSON.stringify({ harness, case: name, prompt: c.prompt, model: opt.model, effort: opt.effort, option: opt.option, env: opt.env, backend: opt.backend, policy, hosts, exit, ms, jail, stateFilesAfter: after }, null, 2));
 
 const events = [];
 let notJson = 0;

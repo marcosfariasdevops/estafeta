@@ -20,7 +20,7 @@ const clean = (value, key) => {
   return value.replaceAll(`${run}/ws`, "/workspace").replaceAll(run, "/run").replaceAll(os.homedir(), "/home/user").replaceAll(os.userInfo().username, "user");
 };
 const meta = JSON.parse(fs.readFileSync(`${out}/run.json`, "utf8"));
-const lines = [{ harness: meta.harness, case: meta.case, model: meta.model, effort: meta.effort, option: meta.option, prompt: meta.prompt, exit: meta.exit, ms: meta.ms }];
+const lines = [{ harness: meta.harness, case: meta.case, model: meta.model, effort: meta.effort, option: meta.option, env: meta.env, backend: meta.backend, policy: meta.policy, prompt: meta.prompt, exit: meta.exit, ms: meta.ms }];
 for (const raw of fs.readFileSync(`${out}/events.jsonl`, "utf8").split("\n").filter(Boolean)) {
   const { ms, line } = JSON.parse(raw);
   const event = JSON.parse(line);

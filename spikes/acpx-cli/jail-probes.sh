@@ -13,11 +13,15 @@ git add . && git -c user.name=x -c user.email=x@example.com commit -qm init
 base="--clean --no-save-config --no-status-bar --exec --no-toolchains --no-mise --no-agent-state --no-gpu --no-display"
 run() { label=$1; dir=$2; shift 2; echo "== $label"; (cd "$dir" && "$jail" $base "$@" </dev/null 2>&1 | tail -n 14); }
 
+echoscratch() { echo "on the host: scratch holds [$(ls "$t/scratch")], target holds [$(ls "$t/ws/target")]"; rm -f "$t"/scratch/* "$t"/ws/target/*; }
+
 probe='for p in src/new .git/HEAD .git/index .git/objects/x .git/refs/x .git/hooks/x .git/config target/x; do if ( : >> "$0/$p" ) 2>/dev/null; then echo "writable $p"; else echo "denied   $p"; fi; done'
-run "defaults, launched in the workspace" "$t/ws" -- sh -c "$probe" "$t/ws"
+run "defaults, launched in the workspace" "$t/ws" --rw-map "$t/scratch:$t/ws/target" -- sh -c "$probe" "$t/ws"
+echoscratch
 git -C "$t/ws" clean -fdq; rm -f "$t"/ws/.git/objects/x "$t"/ws/.git/refs/x "$t"/ws/.git/hooks/x
-run "--protect-git-metadata" "$t/ws" --protect-git-metadata -- sh -c "$probe" "$t/ws"
+run "--protect-git-metadata" "$t/ws" --protect-git-metadata --rw-map "$t/scratch:$t/ws/target" -- sh -c "$probe" "$t/ws"
 git -C "$t/ws" clean -fdq; rm -f "$t"/ws/.git/objects/x "$t"/ws/.git/refs/x "$t"/ws/.git/hooks/x
+echoscratch
 run "neutral launch, workspace read-only" "$t/neutral" --map "$t/ws" -- sh -c "$probe" "$t/ws"
 # ai-jail ignores a writable map inside a read-only one
 run "neutral launch, whole workspace read-only plus writable src and scratch" "$t/neutral" --map "$t/ws" --rw-map "$t/ws/src" --rw-map "$t/scratch:$t/ws/target" -- sh -c "$probe" "$t/ws"
@@ -50,12 +54,15 @@ echo "toolchains on, --no-network --allow-host example.com: $(cd "$t/neutral" &&
 git -C "$t/ws" worktree add -q "$t/wt" -b wt
 wt='git status --short 2>&1 | head -n 1; git log --oneline 2>&1 | head -n 1; for p in HEAD objects/x refs/heads/x worktrees/wt/index; do if ( : >> "$0/$p" ) 2>/dev/null; then echo "writable $p"; else echo "denied   $p"; fi; done'
 run "linked worktree, default" "$t/wt" -- sh -c "$wt" "$t/ws/.git"
+run "linked worktree, --worktree plus a read-only map of the main .git" "$t/wt" --worktree --map "$t/ws/.git" -- sh -c "$wt" "$t/ws/.git"
 run "linked worktree, --worktree" "$t/wt" --worktree -- sh -c "$wt" "$t/ws/.git"
 echo "on the host: $(ls "$t/ws/.git/objects/x" "$t/ws/.git/refs/heads/x" 2>&1 | sed "s|$t|<tmp>|g" | tr '\n' ' ')"
 
-run "home and environment" "$t/neutral" -- sh -c 'echo "HOME=$HOME"; ls -A "$HOME"; env | cut -d= -f1 | sort | tr "\n" " "'
+run "home and environment" "$t/neutral" -- sh -c 'echo "HOME=$HOME"; ls -A "$HOME"; echo "lines in .gitconfig: $(wc -l < "$HOME/.gitconfig")"; env | cut -d= -f1 | sort | tr "\n" " "'
+run "with --mask ~/.gitconfig" "$t/neutral" --mask "$HOME/.gitconfig" -- sh -c 'echo "lines in .gitconfig: $(wc -l < "$HOME/.gitconfig")"'
 run "limits" "$t/neutral" --rlimit nofile=256 --rlimit cpu=5 --cpus 0-1 -- sh -c 'ulimit -n; ulimit -t; nproc'
 run "exit status" "$t/neutral" -- sh -c 'exit 7' ; (cd "$t/neutral" && "$jail" $base -- sh -c 'exit 7' </dev/null >/dev/null 2>&1); echo "exit=$?"
 echo "== stdout and stderr"; (cd "$t/neutral" && "$jail" $base -- echo only-this </dev/null 2>"$t/err"); echo "stderr lines: $(wc -l < "$t/err")"; head -n 5 "$t/err"
 echo "== run summary"; (cd "$t/neutral" && "$jail" $base --run-summary "$t/summary.json" -- true </dev/null >/dev/null 2>&1); head -c 2500 "$t/summary.json" | sed "s|$t|<tmp>|g; s|$HOME|<home>|g"; echo
+echo "== capabilities --json"; "$jail" capabilities --json </dev/null 2>&1 | tr -d ' \n'; echo
 echo "== status --json"; (cd "$t/neutral" && "$jail" $base --harness codex status --json </dev/null 2>&1 | head -c 2500 | sed "s|$t|<tmp>|g; s|$HOME|<home>|g")
