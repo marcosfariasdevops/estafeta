@@ -1,5 +1,5 @@
 // Runs one harness through the acpx CLI inside ai-jail and records what comes out.
-// Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--option key=value]
+// Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--prompt <file>] [--option key=value]
 // With --driver <dir> --steps a,b it runs <dir>/driver.ts, which embeds acpx/runtime, instead of the acpx CLI. The case then only sets up the login.
 // --skill <directory>:<place> mounts skills, --hide <entry> leaves a workspace entry out.
 // Needs SPIKE_HOME with bin/ai-jail and npm/node_modules (see README.md). Live cases spend the quota of the harness's login.
@@ -18,6 +18,7 @@ const { values: opt, positionals } = parseArgs({
     model: { type: "string" },
     effort: { type: "string" },
     hosts: { type: "string" },
+    prompt: { type: "string" }, // file with a prompt that replaces the one of the case
     timeout: { type: "string", default: "120" },
     driver: { type: "string" },
     steps: { type: "string", default: "" },
@@ -151,7 +152,7 @@ const cases = {
 };
 const go = opt.backend === "go" ? goBackends[harness] : undefined;
 const h = go ? { ...harnesses[harness], ...go, hosts: ["opencode.ai"], env: [go.key] } : harnesses[harness];
-const c = cases[name];
+const c = opt.prompt && cases[name] ? { ...cases[name], prompt: fs.readFileSync(opt.prompt, "utf8") } : cases[name];
 if (!h || !c || (opt.backend && !go) || (harness === "fake" && !opt.driver)) {
   console.error(`usage: node run.mjs <${Object.keys(harnesses).join("|")}> <${Object.keys(cases).join("|")}>`);
   process.exit(2);

@@ -15,7 +15,7 @@ cp package.json pnpm-lock.yaml "$SPIKE_HOME/npm/"
 ```
 
 - `sh jail-probes.sh`: mounts, git protection, egress and limits. No harness, no login, no cost.
-- `node run.mjs <harness> <case> [--model <id>] [--effort <level>] [--option key=value] [--env NAME=VALUE] [--approve] [--backend go]`: one live run. It copies only the harness's login into a per-run state directory and deletes the copy afterwards. **It spends the quota of that login.** `--backend go` uses OpenCode Go instead of the login and reads `OPENCODE_GO_API_KEY` from `~/.config/estafeta-spike/keys.env`; DeepSeek Harness needs it. Do not run it when the login is about to expire: a refresh inside the copy may invalidate the host's own login.
+- `node run.mjs <harness> <case> [--model <id>] [--effort <level>] [--prompt <file>] [--option key=value] [--env NAME=VALUE] [--approve] [--backend go]`: one live run. `--prompt` replaces the text of the case. It copies only the harness's login into a per-run state directory and deletes the copy afterwards. **It spends the quota of that login.** `--backend go` uses OpenCode Go instead of the login and reads `OPENCODE_GO_API_KEY` from `~/.config/estafeta-spike/keys.env`; DeepSeek Harness needs it. Do not run it when the login is about to expire: a refresh inside the copy may invalidate the host's own login.
 - `--driver <dir> --steps a,b`: runs `<dir>/driver.ts`, which embeds `acpx/runtime`. `--skill <dir>:<place>` mounts skills and `--hide <entry>` leaves a workspace entry out; see [../skills](../skills/README.md).
 - `node redact.mjs <run>/out samples/<name>.jsonl`: makes a recorded run safe to commit.
 

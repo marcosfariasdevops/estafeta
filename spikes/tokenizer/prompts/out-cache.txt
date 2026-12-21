@@ -1,0 +1,1 @@
+Explain in about 200 words how a cache with a time limit works. Do not use tools.
