@@ -33,7 +33,7 @@ A run is a tree of spans.
 
 The three start spans belong to the round when that round opens its own session, as a review does. Checks, the diff guard and commits get their own spans with the implement contract (milestone 5), as children of `round` or `run`.
 
-Each span has a trace id (the run), its own id, its parent's id, a name, a start and an end, a status (`ok`, `error`, `cancelled`) and attributes. Start and end are monotonic nanoseconds from the start of the run; the trace header holds the wall-clock start. On Linux the monotonic clock is shared by the host and the jail, so spans from both sides can be compared.
+Each span has a trace id (the run), its own id, its parent's id, a name, a start and an end, a status (`ok`, `error`, `cancelled`) and attributes. Start and end are monotonic nanoseconds from the start of the run; the trace header holds the wall-clock start. The span status says how that part ended; the run status in the summary (such as `succeeded` or `interrupted`) says how the work ended. On Linux the monotonic clock is shared by the host and the jail, so spans from both sides can be compared.
 
 A `model_call` span is never inferred from the text stream.
 
@@ -58,10 +58,10 @@ Rules:
 
 - A number without a source is rejected.
 - The source is stored next to the number, for example `gen_ai.usage.input_tokens` and `estafeta.usage.input_tokens.source`.
-- An estimated input count is a **lower bound**, because the harness adds a system prompt, tool definitions and repeated context that estafeta cannot see. Anything derived from it carries the same mark.
+- An estimated input count is a **lower bound**, because the harness adds a system prompt, tool definitions and repeated context that estafeta cannot see. An estimated output count is a lower bound too when the harness does not stream the reasoning. Anything derived from a lower bound carries the same mark.
 - When sources overlap, `reported` wins over `backend`, and `backend` over `estimated`. A `backend` number is used only when it can be tied to this run; an account total that other sessions also change cannot.
 - Input includes cache reads and cache writes, and output includes reasoning, as in the OpenTelemetry definitions. Adapters differ, so each adapter's fields are normalized before they are recorded. The spikes record what each adapter means by its fields.
-- A cumulative session count is turned into a turn count by subtracting the previous value. If the previous value is unknown, the turn is unknown.
+- A cumulative session count, of tokens or of cost, is turned into a turn count by subtracting the previous value. The previous value of the first turn in a new session is 0. If an earlier turn is unknown, the next one is unknown too.
 - A total is known only when all its parts are. It lists the sources of its parts, and one lower bound makes the total a lower bound.
 
 ### Metrics
@@ -88,6 +88,8 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 | Metered-equivalent cost | currency of the price table | tokens × metered price of the same model | `turn` | `estafeta.cost.metered_equivalent` |
 | Quota fraction, per quota window | ratio | `flat` only: provider usage endpoint, or metered-equivalent cost ÷ plan limit when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
 | Cost reported by the agent | currency it reports | adapter | `turn` | `estafeta.cost.reported` |
+
+The usage endpoint of a flat plan returns an account total. The quota fraction is the difference between the readings before and after the run, and it is `unknown` when another session may have used the plan in between.
 
 The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
 
@@ -125,7 +127,7 @@ A union counts overlapping spans once. Session duration is always measured. When
 | Rate limits | count | `turn` | `estafeta.rate_limits` |
 | Fallbacks taken or refused | count | `run` | `estafeta.fallbacks`, `estafeta.fallbacks_refused` |
 | Timeouts | count | `run` | `estafeta.timeouts` |
-| Exit code of the jailed process | integer | `run` | `estafeta.exit_code` |
+| Exit code of the jailed process | integer, one per jail | `jail_exit` event | `estafeta.exit_code` |
 
 **Quality** (source: estafeta's validation of the result)
 
@@ -151,11 +153,13 @@ The header of the trace and the summary hold what is needed to group runs:
 - versions of estafeta, acpx, adapter, harness, ai-jail, price table and tokenizer;
 - skills: name, SHA-256, `available` or `active`, and delivery mode.
 
+The summary also holds the outcome: the run status and the review outcome, with the enums of #11, and the counts of permission denials, observations and fallbacks taken or refused.
+
 A fallback or a review may use another profile, so a `round` repeats the fields that differ from the run.
 
 ### Storage
 
-- One trace per run in `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl`. The first line is the header with `schema_version`. Each span is one line, written and flushed when it ends, so `run` comes last. A trace without its `run` span belongs to a run that was interrupted, and the lines before that stay readable.
+- One trace per run in `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl`. The first line is the header with `schema_version`. Each span is one line, written and flushed when it ends, so `run` comes last. The exit code is known only after `jail_start` has ended, so it goes in a `jail_exit` event line that names that span. A trace without its `run` span belongs to a run that was interrupted, and the lines before that stay readable.
 - One summary per run in the ledger (#14), with its own `schema_version` and a link to the trace. The ledger survives when the trace is deleted.
 - Everything stays local. Data leaves the machine only when a person publishes evidence (milestone 10).
 
@@ -176,7 +180,7 @@ Prices live in a versioned file in this repository. Each backend has a fixed sou
 - the raw usage fields, whether they are per turn or cumulative, and whether input includes cache and output includes reasoning;
 - whether model-call boundaries are visible, and how;
 - jail start, adapter start, session open, time to first token and session duration;
-- tool kinds and statuses, and how a rate limit or a refusal looks;
+- tool kinds and statuses, whether the start and the end of each tool call are visible, whether the permission wait can be measured, and how a rate limit or a refusal looks;
 - all versions.
 
 ## Consequences
