@@ -1,5 +1,5 @@
 // Runs one harness through the acpx CLI inside ai-jail and records what comes out.
-// Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--option key=value]
+// Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--prompt <file>] [--option key=value]
 // Needs SPIKE_HOME with bin/ai-jail and npm/node_modules (see README.md). Live cases spend the quota of the harness's login.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";

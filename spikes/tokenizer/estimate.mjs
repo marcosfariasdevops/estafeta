@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 
 const dir = path.resolve(process.argv[2]);
 const load = (name) => import(pathToFileURL(createRequire(`${dir}/`).resolve(name)).href);
-const here = new URL(".", import.meta.url).pathname;
+const here = `${import.meta.dirname}/`;
 const prompt = (name) => fs.readFileSync(`${here}prompts/${name}.txt`, "utf8");
 const samples = fs.readFileSync(`${here}samples.jsonl`, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
@@ -23,6 +23,7 @@ const timed = async (make) => {
 };
 const counters = {
   characters: await timed(() => (text) => [...text].length),
+  "characters / 3": await timed(() => (text) => [...text].length / 3),
   "gpt-tokenizer o200k_base": await timed(async () => (await load("gpt-tokenizer/encoding/o200k_base")).countTokens),
   "js-tiktoken o200k_base": await timed(async () => {
     const { Tiktoken } = await load("js-tiktoken/lite");
@@ -54,6 +55,10 @@ for (const model of new Set(samples.map((s) => s.model))) {
   };
   for (const [side, items] of Object.entries(sets)) {
     console.log(`${side}: ${items.map((i) => `${i.name.replace(/^(in|out)-/, "")} ${i.real} (${[...i.text].length} chars)`).join(", ")}`);
+    if (side === "output") {
+      const hidden = own.filter((s) => s.prompt.startsWith("out-") && s.reasoning !== null).map((s) => s.reasoning / (s.output + (outputHasReasoning(model) ? 0 : s.reasoning)));
+      console.log(`  reasoning, share of the whole output: ${hidden.length ? hidden.map(percent).join(" ") : "not reported"}`);
+    }
     for (const [name, { count }] of Object.entries(counters)) {
       const ratios = items.map((i) => i.real / count(i.text));
       const errors = (factor) => items.map((_, n) => factor(n) / ratios[n] - 1);
