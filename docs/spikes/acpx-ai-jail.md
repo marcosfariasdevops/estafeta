@@ -17,7 +17,7 @@ Two results change the design:
 | Node | 26.15.0 |
 | ai-jail | 3.10.1 |
 | acpx | 0.27.1 |
-| codex-acp, with its own Codex | 2.16.1, `@openai/codex` ^0.178.0 |
+| codex-acp, with its own Codex | 2.16.1, `@openai/codex` 0.178.0 |
 | claude-agent-acp, with its own SDK | 0.119.0, `@anthropic-ai/claude-agent-sdk` 0.3.353 |
 | OpenCode | 2.5.1 |
 | Antigravity CLI (`agy acp`) | 1.6.1 |
@@ -63,7 +63,7 @@ For every harness:
 
 | Harness | Hosts | State directory | Login it needs | Extra map |
 | --- | --- | --- | --- | --- |
-| OpenCode | `opencode.ai` | `~/.local/share/opencode` | what `opencode auth export` prints, loaded with `opencode auth import` | the OpenCode package |
+| OpenCode | `opencode.ai` | `~/.local/share/opencode` | what `opencode auth export opencode` prints, loaded with `opencode auth import` | the OpenCode package |
 | Codex | `chatgpt.com` | `~/.codex` | `auth.json` | none |
 | Claude Code | `api.anthropic.com` | `~/.claude` | `.credentials.json` | none |
 | Antigravity | `googleapis.com` | `~/.gemini` | `antigravity-cli/antigravity-oauth-token-unified`, the empty marker file `…-unified-session` next to it, and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` | the `agy` binary |
@@ -81,8 +81,8 @@ Probes with plain shell commands (`jail-probes.sh`):
 
 | Layout | Workspace | `.git` | Writable `src/` | Scratch over `target/` |
 | --- | --- | --- | --- | --- |
-| Launch in the workspace | writable | writable, hooks and config included | yes | no |
-| The same with `--protect-git-metadata` | writable | only hooks and config are protected | yes | no |
+| Launch in the workspace | writable | writable, hooks and config included | yes | yes |
+| The same with `--protect-git-metadata` | writable | only hooks and config are protected | yes | yes |
 | Launch in an empty directory, `--map` the workspace | read-only | read-only | no | no |
 | The same plus `--rw-map` inside it | read-only | read-only | **ignored, with a warning** | **ignored, with a warning** |
 | Launch in an empty directory, one map per entry | read-only | read-only, cannot be renamed | yes | yes |
@@ -138,23 +138,40 @@ The copy of the login is enough: no harness needed other files, and the host's l
 | Model call boundaries | none | `usage_update` during the turn, no start | `usage_update` during the turn, no start | `usage_update` with the token counts, no start | `step/start` and `step/end` in the session log |
 
 - The field sums were checked against the reported total: `input + cache read + cache write + output` for Codex, Claude Code and Antigravity, and the same plus reasoning for OpenCode.
+- The final usage is the sum over the model calls of the turn; `used` in `usage_update` is the size of the context after the last call. `acpx exec` runs one turn per session, so whether a second turn adds to the first was not seen here (#6).
 - To follow ADR 0004, input is the sum of input, cache read and cache write, and OpenCode's output needs its reasoning added.
 - The final usage arrives with the end of the turn. A run that times out has none, so its usage is `unknown`.
 - The DeepSeek Harness session log is `~/.dsh/sessions/<workspace>/<session>/session.v4.jsonl.zstd`. It has a time in ms on every line, the start and end of each step, and input, output and cache read tokens per step. The executor must read it before it deletes the state directory.
 - Model time stays `unknown` for the other four: nothing marks the start of a model call.
 - DeepSeek Harness sends each message whole, not in chunks, so its time to first token over ACP is the time to the first complete message.
 - No ACP event has a timestamp. The samples hold the arrival time.
-- Tool calls have an id, a kind, a first event and a final status, so tool time can be measured. Claude Code and OpenCode also send `pending` first; Antigravity uses `pending` for the wait on a permission.
+- Tool calls have an id, a kind and a first event, and a final status in every run but one kind: when Codex ends the turn on a refused edit, the call stays `in_progress`. The end of the turn must close open calls. Claude Code and OpenCode also send `pending` first; Antigravity uses `pending` for the wait on a permission.
 - The plan percentage has a resolution of about 1 %, too coarse for one small run.
 - No rate limit occurred, so its shape is not known.
+
+### Timings
+
+Median in ms of the five read-only tasks per harness. The runs of different harnesses overlapped, so treat the numbers as orders of magnitude.
+
+| Harness | ai-jail, Node and acpx start | Adapter start | Session open | Prompt to first chunk | Whole run |
+| --- | --- | --- | --- | --- | --- |
+| OpenCode | 213 | 286 | 1717 | 2449 | 6024 |
+| Codex | 208 | 350 | 1108 | 2001 | 12528 |
+| Claude Code | 206 | 295 | 833 | 2399 | 4993 |
+| Antigravity | 215 | 101 | 1788 | 5044 | 8315 |
+| DeepSeek Harness | 215 | 898 | 57 | 3185 | 4508 |
+
+ai-jail alone adds about 17 ms (`ai-jail … -- true`, five runs). The first chunk can be a thought or a sentence before a tool call.
 
 ## Other ai-jail facts, for #8 and #13
 
 - The exit code of the command passes through. One warning about a missing `.ai-jail` file goes to stderr on every run.
 - `--run-summary` gives duration, exit kind and signal, CPU time, peak memory, egress totals and the processes left at the end. No run left a process behind, timeouts included.
 - `--rlimit nofile=256 --rlimit cpu=5 --cpus 0-1` were all applied. Limits are per process.
+- `capabilities --json` works without a terminal and lists the flags, features, exit codes and known harnesses. Antigravity, Claude Code, Codex and OpenCode are known; DeepSeek Harness is not.
+- **Exit codes overlap.** ai-jail uses 3 (required grant), 4 (blocked) and 5 (backend unavailable); acpx uses 3 for a timeout and 5 for a refused permission. No run hit the ai-jail codes. The run summary helps to tell them apart: it is missing when ai-jail refuses its arguments, and its `teardown.status` is `missing`, not `complete`, when the command could not start.
 - `status --json` works without a terminal and reports `onboarding_required` as a blocker for a known harness; launching with `--clean` was not blocked.
-- `$HOME` keeps the host path, with an empty temporary directory behind it. The environment is a short allow-list, but it still passes the user name and session variables.
+- `$HOME` keeps the host path, with a temporary directory behind it. **The host's `~/.gitconfig` is mounted there read-only**, so the agent sees the user's name and e-mail address; `--mask ~/.gitconfig` empties it. The live runs did not mask it. The environment is a short allow-list, but it still passes the user name and session variables.
 - With `--overlay-map`, ai-jail leaves a `.ai-jail-overlays` directory in the launch directory with a folder that a normal `rm -rf` cannot delete.
 
 ## Still open
