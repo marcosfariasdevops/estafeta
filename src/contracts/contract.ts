@@ -35,9 +35,13 @@ export function loadContract(file: string, cwd?: string): Contract {
     value = format === ".toml" ? parseToml(text) : JSON.parse(text);
   } catch (error) {
     // the TOML parser adds an excerpt on the lines after the first
-    const [reason = ""] = String((error as Error).message).split("\n");
-    const { line, column } = error as Partial<TomlError>;
-    throw fail(line ? `line ${line}, column ${column}: ${reason}` : reason);
+    const { message, line, column } = error as Error & Partial<TomlError>;
+    const [first = ""] = message.split("\n");
+    throw fail(
+      line
+        ? `line ${line}, column ${column}: ${first}`
+        : message.replace(/\p{Cc}+/gu, " ").slice(0, 300),
+    );
   }
   return validateContract(value, file, cwd);
 }
@@ -139,12 +143,13 @@ function findConflicts(contract: Contract): Problem[] {
   if (contract.kind === "locate")
     for (const [i, target] of contract.targets.entries()) {
       const start = resolve(cwd, beforeGlob(target));
+      const wild = start !== resolve(cwd, target);
       const key = `targets[${i}]`;
       if (denied(start)) problems.push({ key, message: "is also in deny" });
       else if (
         !read
           .map((path) => resolve(cwd, path))
-          .some((path) => inside(start, path) || inside(path, start))
+          .some((path) => inside(start, path) || (wild && inside(path, start)))
       )
         problems.push({ key, message: "is outside read" });
     }

@@ -87,6 +87,22 @@ test("a success has no error, and says so", () => {
   validateResult("locate", { ...locate, status: "timed_out", error });
 });
 
+test("a value that is not an object is named as such", () => {
+  for (const value of [[location], "text", null, 1])
+    assert.throws(
+      () => validateResult("locate", value),
+      /^InputError: result: must be object$/,
+    );
+  assert.throws(
+    () =>
+      validateResult("locate", {
+        ...locate,
+        usage: { input: 1200, output: { sources: ["unknown"] } },
+      }),
+    /usage\.input: must be object/,
+  );
+});
+
 test("a huge result is refused quickly", () => {
   const start = performance.now();
   assert.throws(
