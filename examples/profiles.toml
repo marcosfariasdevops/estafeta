@@ -1,0 +1,59 @@
+# Copy to ~/.config/estafeta/profiles.toml
+version = 1
+
+# Who serves the model. Keys stay in environment variables.
+[backends.go]
+provider = "opencode"
+base_url = "https://opencode.ai/inference/go"
+key_env = "OPENCODE_API_KEY"
+billing = "flat"
+overflow = "refuse" # only when "Use balance" is off in the account
+plan = "go"
+pricing = "opencode-go"
+protocols = { openai-responses = "/openai/v1", openai-chat = "/openai/v1", anthropic-messages = "/anthropic" }
+headers = { x-opencode-session = "{run_id}" }
+
+[backends.deepseek]
+provider = "deepseek"
+base_url = "https://api.deepseek.com"
+key_env = "DEEPSEEK_API_KEY"
+billing = "metered"
+pricing = "deepseek"
+protocols = { openai-chat = "", anthropic-messages = "/anthropic" }
+
+# The name of a harness stands for its own login.
+[backends.codex]
+overflow = "refuse"
+
+[profiles.daily]
+harness = "deepseek-harness"
+model = "deepseek-v4.1-flash"
+effort = "high"
+backend = "go"
+fallbacks = ["daily-api"]
+co_author = "DeepSeek V4.1 Flash <noreply@deepseek.com>"
+
+[profiles.daily-api]
+harness = "deepseek-harness"
+model = "deepseek-v4.1-flash"
+effort = "high"
+backend = "deepseek"
+
+[profiles.careful-reviewer]
+harness = "codex"
+model = "gpt-5.6-luna"
+effort = "high"
+sandbox = "small"
+
+# Other names for profiles, for contracts that ask for a kind of work.
+[tiers]
+fast-reader = "daily"
+
+[sandbox.small]
+memory_mb = 4096
+tasks = 256
+
+[[skill_rules]]
+model = "deepseek-*"
+kinds = ["implement"]
+active = ["ponytail"]

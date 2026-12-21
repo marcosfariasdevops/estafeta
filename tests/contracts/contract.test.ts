@@ -33,15 +33,15 @@ const implement = {
 };
 
 let dir: string;
-const saved = process.env.XDG_STATE_HOME;
+const saved = { ...process.env };
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "estafeta-"));
   process.env.XDG_STATE_HOME = "/state";
+  process.env.ESTAFETA_CONFIG = "/config/profiles.toml";
 });
 after(() => {
   rmSync(dir, { recursive: true });
-  if (saved === undefined) delete process.env.XDG_STATE_HOME;
-  else process.env.XDG_STATE_HOME = saved;
+  process.env = saved;
 });
 
 /** The problems of a contract, as `key: message`. */
@@ -180,8 +180,8 @@ test("fields that contradict each other are refused", () => {
 
 test("estafeta's own state cannot be part of the scope", () => {
   const state = /estafeta's own state/;
-  refused(locate, "read", state, "/");
-  refused({ ...locate, cwd: "/" }, "read", state);
+  refused({ ...locate, deny: ["config"] }, "read", state, "/");
+  refused({ ...locate, deny: ["config"], cwd: "/" }, "read", state);
   refused(
     { ...locate, read: ["state/estafeta/ledger"] },
     "read[0]",
@@ -194,6 +194,13 @@ test("estafeta's own state cannot be part of the scope", () => {
     state,
     "/",
   );
-  assert.deepEqual(problems({ ...locate, deny: ["state/estafeta"] }, "/"), []);
+  const own = ["state/estafeta", "config"];
+  assert.deepEqual(problems({ ...locate, deny: own }, "/"), []);
+  refused(
+    { ...implement, read: ["src"], write: ["config/x"] },
+    "write[0]",
+    /estafeta's own configuration/,
+    "/",
+  );
   assert.deepEqual(problems({ ...locate, read: ["src"] }, "/"), []);
 });

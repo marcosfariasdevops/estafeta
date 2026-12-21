@@ -40,9 +40,13 @@ for (const file of readdirSync(directory))
 
 const ids = "https://github.com/marcosfariasdevops/estafeta/schemas/";
 
-/** Checks a value against `schemas/<name>.schema.json` and fills in its defaults. */
+/**
+ * Checks a value against `schemas/<name>.schema.json` and fills in its defaults.
+ * `<name>#/$defs/<definition>` checks against one definition of it.
+ */
 export function check(name: string, value: unknown): Problem[] {
-  const validate = ajv.getSchema(`${ids}${name}.schema.json`);
+  const [file, definition = ""] = name.split("#");
+  const validate = ajv.getSchema(`${ids}${file}.schema.json#${definition}`);
   if (!validate) throw new Error(`no schema ${name}`);
   if (validate(value)) return [];
   return (validate.errors ?? [])

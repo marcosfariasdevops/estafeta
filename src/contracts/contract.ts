@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs";
-import { extname, relative, resolve } from "node:path";
-import { parse as parseToml } from "smol-toml";
+import { dirname, relative, resolve } from "node:path";
 import type {
   ImplementContract as ImplementInput,
   LocateContract as LocateInput,
 } from "../generated/schemas.ts";
-import { stateDir } from "../paths.ts";
+import { readInput } from "../input.ts";
+import { configFile, stateDir } from "../paths.ts";
 import { check, InputError, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
@@ -26,21 +25,7 @@ const kinds = ["locate", "implement"];
 
 /** Reads a contract from a `.toml` or `.json` file. Throws an InputError. */
 export function loadContract(file: string, cwd?: string): Contract {
-  const fail = (message: string) =>
-    new InputError(file, [{ key: "", message }]);
-  const format = extname(file);
-  if (format !== ".toml" && format !== ".json")
-    throw fail("a contract is a .toml or a .json file");
-  let value: unknown;
-  try {
-    const text = readFileSync(file, "utf8");
-    value = format === ".toml" ? parseToml(text) : JSON.parse(text);
-  } catch (error) {
-    // the TOML parser adds an excerpt on the lines after the first
-    const [reason = ""] = String((error as Error).message).split("\n");
-    throw fail(reason);
-  }
-  return validateContract(value, file, cwd);
+  return validateContract(readInput(file), file, cwd);
 }
 
 /**
@@ -115,16 +100,20 @@ function findConflicts(contract: Contract, cwd: string): Problem[] {
         problems.push({ key: `${key}[${i}]`, message: "is also in deny" });
     }
 
-  const state = stateDir();
-  if (!denied(state))
+  for (const [name, own] of [
+    ["state", stateDir()],
+    ["configuration", dirname(configFile())],
+  ] as const) {
+    if (denied(own)) continue;
     for (const [key, paths] of [["read", read] as const, ...writable])
       for (const [i, path] of paths.entries()) {
         const full = resolve(cwd, path);
-        if (inside(state, full) || inside(full, state))
+        if (inside(own, full) || inside(full, own))
           problems.push({
             key: key === "read" && !contract.read ? key : `${key}[${i}]`,
-            message: `includes estafeta's own state (${state}); add it to deny or name other paths`,
+            message: `includes estafeta's own ${name} (${own}); add it to deny or name other paths`,
           });
       }
+  }
   return problems;
 }
