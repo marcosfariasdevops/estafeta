@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/result-implement.schema.json",
+  "title": "ImplementResult",
+  "description": "Result of an implement contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "id",
+    "run_id",
+    "status",
+    "changed_files",
+    "checks",
+    "review"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "kind": {
+      "description": "Kind of the contract.",
+      "const": "implement"
+    },
+    "id": {
+      "description": "The id of the contract.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "run_id": {
+      "description": "The id of the run.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "status": {
+      "$ref": "common.schema.json#/$defs/runStatus"
+    },
+    "error": {
+      "$ref": "common.schema.json#/$defs/error"
+    },
+    "usage": {
+      "$ref": "common.schema.json#/$defs/usage"
+    },
+    "observations": {
+      "$ref": "common.schema.json#/$defs/observations"
+    },
+    "changed_files": {
+      "type": "array",
+      "items": {
+        "title": "ChangedFile",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "change"],
+        "properties": {
+          "path": {
+            "$ref": "common.schema.json#/$defs/resultPath"
+          },
+          "change": {
+            "type": "string",
+            "enum": ["added", "modified", "deleted"]
+          }
+        }
+      }
+    },
+    "checks": {
+      "description": "One entry per round, in order.",
+      "type": "array",
+      "items": {
+        "title": "CheckResult",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["round", "exit_code", "duration_ms"],
+        "properties": {
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "exit_code": {
+            "description": "null when the check did not end by itself.",
+            "type": ["integer", "null"]
+          },
+          "duration_ms": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "review": {
+      "title": "ReviewResult",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {
+          "$ref": "common.schema.json#/$defs/reviewOutcome"
+        },
+        "profile": {
+          "$ref": "common.schema.json#/$defs/profileName"
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "title": "ReviewFinding",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["message"],
+            "properties": {
+              "path": {
+                "$ref": "common.schema.json#/$defs/resultPath"
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    },
+    "commit": {
+      "description": "the full hash of a commit",
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "description": "a run that succeeded has no error",
+        "not": {
+          "required": ["error"]
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        },
+        "required": ["status"]
+      },
+      "then": {
+        "properties": {
+          "review": {
+            "properties": {
+              "outcome": {
+                "enum": ["approve", "skipped"]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "required": ["commit"]
+      },
+      "then": {
+        "properties": {
+          "status": {
+            "const": "succeeded"
+          }
+        }
+      }
+    }
+  ]
+}

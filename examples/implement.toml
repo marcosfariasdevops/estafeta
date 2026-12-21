@@ -1,0 +1,21 @@
+version = 1
+kind = "implement"
+id = "retry-limit"
+profile = "daily"
+brief = """
+The client retries forever when the server answers 503.
+Stop after five attempts and report the last error.
+"""
+category = "bugfix"
+language = "typescript"
+timeout = 3600
+read = ["src", "tests", "package.json", "node_modules"]
+deny = ["src/secrets"]
+write = ["src/client", "tests/client"]
+scratch = ["dist"]
+check = "pnpm test"
+max_attempts = 3
+on_fail = "next-profile"
+review = "always"
+review_profile = "careful-reviewer"
+commit = "fix(client): stop after five attempts"
