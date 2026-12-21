@@ -12,9 +12,9 @@ delete_head_branch = true
 enforce_admins = true
 agents = ["claude", "codex", "antigravity"]
 require_attribution = false
-own = []
+own = [".github/workflows/ci.yml", "docs/testing.md"]
 
 [review]
-deep = ["src/executor/*", "src/contracts/implement/*", "tests/hostile/*"]
+deep = ["package.json", "*tsconfig*.json", "*biome.json*", "*.npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", "src/executor/*", "src/contracts/implement/*", "tests/hostile/*"]
 light = []
 skip = []
