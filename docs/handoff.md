@@ -25,16 +25,16 @@ Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 | 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics, #35 agent observations |
 | 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit |
 | 7 | [Bench and compare](https://github.com/marcosfariasdevops/estafeta/milestone/7) | #25 locate suite, #26 report, #30 metered spending ceiling. Start after locate. |
-| 8 | [Skills by model and contract kind](https://github.com/marcosfariasdevops/estafeta/milestone/8) | #36 trusted sources and staging, #37 delivery and activation per harness. Start after milestone 4. |
+| 8 | [Skills by model and contract kind](https://github.com/marcosfariasdevops/estafeta/milestone/8) | #36 trusted sources and staging, #37 delivery and activation per harness. Start after milestones 4 and 6. |
 | 9 | [Trials and local evidence](https://github.com/marcosfariasdevops/estafeta/milestone/9) | #38 ADR trials and evidence, #27 implement bench fixtures, #39 trial runner, #40 compare and adopt, #41 local recommendations. Start after milestones 5, 7 and 8. |
-| 10 | [Shared evidence and results site](https://github.com/marcosfariasdevops/estafeta/milestone/10) | #42 evidence format, #43 publish with consent, #44 ranked results site, #45 shared evidence in recommendations |
+| 10 | [Shared evidence and results site](https://github.com/marcosfariasdevops/estafeta/milestone/10) | #42 evidence format, #43 publish with consent, #44 ranked results site, #45 shared evidence in recommendations. Start after milestone 9. |
 
 The milestone numbers are identifiers. The locate benchmark can proceed alongside implement.
+
 - The executor (#13) requires caller authorization before any metered session, including fallback and review. Over MCP, the person who registers the server must also start it with `--allow-metered`.
 - Locate verifies target membership and quoted lines. Raw failure output requires explicit opt-in.
 - Implement starts with a clean worktree and index, on a branch the caller created. The diff guard covers git-ignored files; a check writes build output only to `scratch` paths. `next-profile` runs one extra attempt after `max_attempts`. estafeta commits outside the jail with git hooks disabled. #11 defines the terminal statuses and #19 decides commit eligibility. Dependency scheduling is deferred to batches.
 - Reports distinguish measured session duration from unknown model time. Estimated input tokens are a lower bound. Benchmarks match each reference location once, check the spending ceiling before each run and disclose any overrun by the last run.
-
 - Agents report problems and disagreements as `observations` in the result (#11, #35). They only inform. Long-term memory between sessions is out of scope: a user who wants it adds an MCP server to a profile.
 - Skill rules in the user config match model, backend, harness and session kind (#10). An `active` skill is loaded at session start; an `available` one can be loaded by the harness.
 - A trial runs variants (profile plus effort or skill overrides) of one contract from the same commit, in separate clones. The person adopts one result. Trials never start by themselves, and small samples are reported as `insufficient`.
