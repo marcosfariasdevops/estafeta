@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/result-locate.schema.json",
+  "title": "LocateResult",
+  "description": "Result of a locate contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "kind", "id", "run_id", "status", "locations"],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "kind": {
+      "description": "Kind of the contract.",
+      "const": "locate"
+    },
+    "id": {
+      "description": "The id of the contract.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "run_id": {
+      "description": "The id of the run.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "status": {
+      "$ref": "common.schema.json#/$defs/runStatus"
+    },
+    "error": {
+      "$ref": "common.schema.json#/$defs/error"
+    },
+    "usage": {
+      "$ref": "common.schema.json#/$defs/usage"
+    },
+    "observations": {
+      "$ref": "common.schema.json#/$defs/observations"
+    },
+    "locations": {
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "$ref": "common.schema.json#/$defs/location"
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "status": {
+        "const": "succeeded"
+      }
+    },
+    "required": ["status"]
+  },
+  "then": {
+    "not": {
+      "required": ["error"]
+    }
+  }
+}
