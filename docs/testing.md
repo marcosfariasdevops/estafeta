@@ -17,7 +17,23 @@ python3 scripts/check/standard.py
 sh scripts/check/gate.sh
 ```
 
-Hooks in `scripts/hooks/` run the equivalent fast checks on commit and push. `git push --no-verify` bypasses hooks, not CI. The stack gate is `scripts/check/stack.sh` when present; a profile may ship one. Put stack-specific test, lint and compile rules there.
+Hooks in `scripts/hooks/` run the equivalent fast checks on commit and push. `git push --no-verify` bypasses hooks, not CI.
+
+## Stack gate
+
+`scripts/check/stack.sh` needs Node (`engines.node` in `package.json`) and pnpm. It installs the locked dependencies and runs, in order:
+
+| Command | What it does |
+| --- | --- |
+| `pnpm run typecheck` | `tsc` over `src/` and `tests/`, without output |
+| `pnpm run lint` | Biome lint and format check; `pnpm run format` applies the fixes |
+| `pnpm run test` | builds `dist/`, then runs `tests/**/*.test.ts` with `node:test` |
+
+Node runs the TypeScript tests directly by stripping types, so the sources use only erasable syntax (no `enum`, no parameter properties) and relative imports keep the `.ts` extension. Run one file with `node --test tests/cli.test.ts` after `pnpm run build`.
+
+The package depends on itself through `link:`, so `pnpm exec estafeta` runs the built CLI from the checkout.
+
+CI runs the gate on the lowest Node version that `package.json` accepts. `.github/workflows/ci.yml` and this file are listed in `own` in `.standard.toml`, so repo-standard no longer updates them; port its changes by hand.
 
 ## Review tiers
 
