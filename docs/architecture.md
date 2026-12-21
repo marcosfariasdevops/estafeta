@@ -1,0 +1,211 @@
+# Architecture
+
+The vocabulary and the layers of estafeta. Issues, code and documents use these terms with these meanings. This is the target design: [handoff.md](handoff.md) says what exists and what comes next, and the [ADRs](adr/) hold the decisions.
+
+## Layers
+
+| Layer | Parts | Responsibility |
+| --- | --- | --- |
+| Interfaces | CLI, MCP server | Turn a request into a contract and a result into output. No logic of their own |
+| Core | profile resolution, contract execution, ledger, telemetry | Decide what runs, check what comes back, record it |
+| Executor | ai-jail around `acpx/runtime`, estafeta's sandbox layer | Start one isolated session and answer its permission requests |
+| Harnesses | OpenCode, Codex, Claude Code, Antigravity, DeepSeek Harness | Run the model and its tools |
+
+```mermaid
+flowchart TB
+  subgraph interfaces [Interfaces]
+    cli[CLI]
+    mcp[MCP server]
+  end
+  subgraph core [Core]
+    profiles[Profile resolution]
+    contracts[Contract execution]
+    ledger[Ledger]
+    telemetry[Telemetry]
+  end
+  subgraph executor [Executor]
+    layer[estafeta's sandbox layer]
+    subgraph jail [ai-jail]
+      acpx[acpx/runtime]
+      harness[Harness]
+    end
+  end
+  backend[Backend]
+  cli --> contracts
+  mcp --> contracts
+  contracts --> profiles
+  contracts --> layer
+  contracts --> ledger
+  contracts --> telemetry
+  layer --> acpx
+  acpx -- ACP --> harness
+  harness --> backend
+```
+
+A layer calls only the one below it. Everything that leaves the jail is untrusted until the core has checked it.
+
+## An `implement` run
+
+```mermaid
+flowchart TB
+  resolve[Resolve profile] --> stage[Stage skills and MCP servers]
+  stage --> start[Start jail]
+  start --> session[Open ACP session]
+  session --> prompt[ACP prompt turn]
+  prompt <--> permission[Permission decisions]
+  prompt --> guard{Diff guard}
+  guard -- outside scope --> record
+  guard -- inside scope --> check{Check}
+  check -- fails, attempts left --> prompt
+  check -- "fails, no attempts left, on_fail = next-profile" --> next[One extra attempt: new session on the first fallback]
+  next --> prompt
+  check -- fails, nothing left --> record
+  check -- passes --> review{Review}
+  review -- approved or not requested --> commit[Commit]
+  review -- changes, attempts left --> prompt
+  review -- "unclear, or changes with no attempts left" --> record
+  commit --> record[Ledger record]
+```
+
+One pass from the prompt to the check is a [round](#round). The review is a round of its own: a fresh, read-only session, usually on another profile. The diff guard has the last word on scope, whatever the permission decisions allowed. estafeta commits outside the jail with git hooks disabled.
+
+The steps map to [spans](#span): the whole flow is `run`; starting the jail is `jail_start` followed by `adapter_start`; opening the session is `session_open`; each pass is a `round` that holds one or more `turn` spans; a turn holds `tool_call`, `permission_request` and, when the adapter shows them, `model_call` spans. [ADR 0004](adr/0004-telemetry-and-metrics.md) defines them.
+
+A `locate` run is the same flow without the diff guard, check, review and commit: estafeta checks the returned locations instead.
+
+## Glossary
+
+### Work
+
+#### Contract
+
+A typed request for one piece of work: what to do, what may be read and written, and how the result is checked. It is the only way to ask estafeta for work. Its **kind** is one of:
+
+- `locate`: read-only; finds the places in given files or a tree that talk about a topic, and returns them with short quotes.
+- `implement`: edits inside a scope, then a check and fix loop, a review and a commit.
+
+#### Scope
+
+The paths a contract lets the agent read and write, and the paths it hides. Whatever is not in the scope is denied.
+
+#### Run
+
+One execution of one contract, from the accepted request to its final status. It leaves one ledger record and one trace.
+
+#### Round
+
+One pass of a run's loop: an attempt, a fix after a failed check, or a review. A `locate` run normally has one.
+
+#### Observation
+
+Structured feedback from the agent in its result, such as a problem in the environment or a disagreement with the brief. Observations only inform. They never change scope, status or commit eligibility.
+
+### Choosing who does the work
+
+#### Profile
+
+A named choice of model, effort, harness, backend, skills, MCP servers and sandbox policy, with optional fallbacks. Profiles live in the user's config, never in the workspace.
+
+#### Harness
+
+The coding agent program that runs the model and its tools: OpenCode, Codex, Claude Code, Antigravity or DeepSeek Harness. estafeta talks to all of them over the Agent Client Protocol (ACP). The program that gives a harness its ACP interface is its **adapter**.
+
+#### Backend
+
+The service that serves the model to the harness and bills it, for example the DeepSeek API or an OpenCode Go subscription. The same model can be on several backends.
+
+#### Billing
+
+How a backend charges:
+
+- `free`: no charge.
+- `flat`: a subscription with usage limits.
+- `metered`: a price per token. It needs the caller's authorization, which a contract cannot grant.
+
+#### Skill delivery
+
+How a skill reaches the harness:
+
+- `native`: the harness loads the skill the way it loads its own.
+- `inline`: estafeta puts the text of the skill in the prompt. A fallback, always reported.
+
+#### Skill rule
+
+A rule in the user's config that adds skills to a session when the model, backend, harness and session kind match. It makes a skill `available` (the harness can load it) or `active` (estafeta loads it at session start).
+
+### Isolation
+
+#### Sandbox layer
+
+estafeta's own protections on top of ai-jail: permissions limited to the scope, masks for harness config found in the workspace, read-only git metadata, a separate harness state per run, and the diff guard.
+
+#### Diff guard
+
+The comparison, after every round, of the workspace with its state at the start of the run, git-ignored files included. A change outside the write paths ends the run. The only exception is `scratch`: git-ignored paths that the contract lets the check write, which are never committed.
+
+### Measuring
+
+#### Ledger
+
+The local, append-only record of runs: one summary per run, with its profile, versions, usage, cost, times and final status.
+
+#### Trace
+
+The detailed record of one run: a header and its spans, in one local file. The ledger record links to it.
+
+#### Span
+
+One timed part of a run, with a start, an end, a status and attributes. Spans form a tree.
+
+#### Metric
+
+A number or category measured on a span or a run, with a unit and a source. [ADR 0004](adr/0004-telemetry-and-metrics.md) lists them all.
+
+#### Usage source
+
+Where a token count comes from:
+
+- `reported`: the adapter sent it.
+- `backend`: a usage endpoint of the provider returned it.
+- `estimated`: a tokenizer or heuristic computed it. For input it is always a lower bound; for output it is one when the harness does not stream the reasoning.
+- `unknown`: nobody knows it. It is never written as 0.
+
+#### Price table
+
+The versioned file in this repository with the price of each model on each backend.
+
+#### Metered-equivalent cost
+
+What the tokens of a run would have cost at the metered price of the same model. It makes `flat` and `metered` runs comparable.
+
+### Comparing
+
+#### Bench
+
+A fixed suite of contracts with known answers, run on several variants to compare them.
+
+#### Variant
+
+What a comparison varies: a profile plus optional overrides of effort or skills.
+
+#### Trial
+
+Several variants of one real contract, run from the same commit in separate clones. A person adopts one result at most.
+
+#### Evidence
+
+Measured results that support a recommendation. Its class is one of the following, and the two are never merged:
+
+- `bench`: from the bench; anyone can repeat it.
+- `field`: from trials on real work; others cannot repeat it.
+
+## What estafeta does not do
+
+- Accept free prompts: every run is a contract.
+- Install harnesses, log in to them or manage their accounts.
+- Run on macOS or Windows in version 1.
+- Keep memory between sessions. A user who wants memory adds an MCP server to a profile.
+- Schedule dependent contracts in version 1.
+- Merge, push or open pull requests: an approved `implement` run, or one that skips the review, ends with a commit on the branch the caller created; any other ends without one.
+- Upload ledgers, traces or evidence by itself: publishing evidence takes an explicit action. The harness does send code to the backend of the chosen profile.
+- Replace ai-jail or copy its code: it is an external program.
