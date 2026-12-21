@@ -8,13 +8,15 @@ A public, Apache-2.0, TypeScript tool that hands **contracts** (never free promp
 
 ## Where to start
 
-1. Forge setup (#1) is complete. Start the package skeleton (#2), architecture (#3) and telemetry ADR (#20).
-2. Land #20 before collecting live spike samples. Pin tested versions and record which adapters expose individual model calls.
+1. Milestone 1 sets up the package skeleton (#2), the architecture overview (#3) and the telemetry model ([ADR 0004](adr/0004-telemetry-and-metrics.md), #20). Then start the runtime spikes with #4 and #5.
+2. Collect in every live spike sample the fields ADR 0004 lists. Pin tested versions and record which adapters expose individual model calls.
 3. Use the spike evidence for the sandbox and billing ADRs before building the executor.
 
 Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 
 ## Milestones
+
+In working order; the number is only the GitHub identifier.
 
 | # | Milestone | Issues |
 | --- | --- | --- |
@@ -29,7 +31,7 @@ Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 | 9 | [Trials and local evidence](https://github.com/marcosfariasdevops/estafeta/milestone/9) | #38 ADR trials and evidence, #27 implement bench fixtures, #39 trial runner, #40 compare and adopt, #41 local recommendations. Start after milestones 5, 7 and 8. |
 | 10 | [Shared evidence and results site](https://github.com/marcosfariasdevops/estafeta/milestone/10) | #42 evidence format, #43 publish with consent, #44 ranked results site, #45 shared evidence in recommendations, #54 review gate for outside authors. Start after milestone 9. |
 
-The milestone numbers are identifiers. The locate benchmark can proceed alongside implement.
+The locate benchmark can proceed alongside implement.
 
 - The executor (#13) requires caller authorization before any metered session, including fallback and review. Over MCP, the person who registers the server must also start it with `--allow-metered`.
 - Version 1 supports Linux only.
