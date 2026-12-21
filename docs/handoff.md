@@ -4,7 +4,7 @@ Starting point for the first working session in this repository. Written on 2026
 
 ## What estafeta is
 
-A public, Apache-2.0, TypeScript tool that hands **contracts** (never free prompts) to coding agents and returns verified results. A **profile** picks the model, the harness that runs it, the backend that bills it, the skills and MCP servers it gets and its sandbox policy. Harnesses are driven over ACP by [acpx](https://github.com/openclaw/acpx) inside the [ai-jail](https://github.com/akitaonrails/ai-jail) sandbox, plus estafeta's own security layer. Interfaces: a CLI and an MCP server. Decisions: [ADR 0001](adr/0001-stack-and-scope.md).
+A public, Apache-2.0, TypeScript tool that hands **contracts** (never free prompts) to coding agents and returns verified results. A **profile** picks the model, the harness that runs it, the backend that bills it, the skills and MCP servers it gets and its sandbox policy. Harnesses are driven over ACP by [acpx](https://github.com/openclaw/acpx) inside the [ai-jail](https://github.com/akitaonrails/ai-jail) sandbox, plus estafeta's own security layer. Interfaces: a CLI and an MCP server. Decisions: [ADR 0001](adr/0001-stack-and-scope.md). Vocabulary and layers: [architecture.md](architecture.md).
 
 ## Where to start
 
