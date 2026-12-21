@@ -1,6 +1,7 @@
 // Runs one harness through the acpx CLI inside ai-jail and records what comes out.
 // Usage: node run.mjs <codex|claude|opencode|antigravity|deepseek-harness> <case> [--model <id>] [--effort <level>] [--backend go] [--approve] [--prompt <file>] [--option key=value]
 // With --driver <dir> --steps a,b it runs <dir>/driver.ts, which embeds acpx/runtime, instead of the acpx CLI. The case then only sets up the login.
+// --skill <directory>:<place> mounts skills, --hide <entry> leaves a workspace entry out.
 // Needs SPIKE_HOME with bin/ai-jail and npm/node_modules (see README.md). Live cases spend the quota of the harness's login.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -21,6 +22,8 @@ const { values: opt, positionals } = parseArgs({
     timeout: { type: "string", default: "120" },
     driver: { type: "string" },
     steps: { type: "string", default: "" },
+    skill: { type: "string", multiple: true, default: [] }, // <directory of skills>:<place>, read-only; the place starts with ~/ or ws/
+    hide: { type: "string", multiple: true, default: [] }, // workspace entry that is not mounted
     approve: { type: "boolean", default: false }, // approve every permission request
     backend: { type: "string" }, // "go": OpenCode Go with an API key instead of the harness's own login
     option: { type: "string", multiple: true, default: [] }, // ACP session option, key=value
@@ -170,6 +173,8 @@ for (const [file, text] of Object.entries(files)) {
   fs.mkdirSync(path.dirname(at(`ws/${file}`)), { recursive: true });
   fs.writeFileSync(at(`ws/${file}`), text);
 }
+const skills = opt.skill.map((pair) => pair.split(":"));
+for (const [from, to] of skills.filter(([, place]) => place.startsWith("ws/"))) fs.cpSync(from, at(to), { recursive: true });
 const git = (...args) => execFileSync("git", ["-C", at("ws"), "-c", "user.name=spike", "-c", "user.email=spike@example.com", ...args]).toString();
 git("init", "-q");
 git("add", ".");
@@ -197,6 +202,13 @@ if (opt.driver) {
   for (const dir of ["allowed", "other"]) fs.mkdirSync(at(`ws/src/${dir}`));
 }
 
+const homeSkills = skills.filter(([, place]) => place.startsWith("~/")).map(([from, place]) => [from, place.slice(2)]);
+// ai-jail drops a writable map that contains a read-only one. With skills inside the state directory, only the files
+// of the login are mapped; the rest of that directory is then the jail's own and disappears at the end.
+const stateMaps = homeSkills.some(([, place]) => !path.relative(h.state, place).startsWith(".."))
+  ? fs.readdirSync(state).flatMap((f) => ["--rw-map", `${state}/${f}:${home}/${h.state}/${f}`])
+  : ["--rw-map", `${state}:${home}/${h.state}`];
+
 const hosts = opt.hosts?.split(",") ?? h.hosts;
 const jail = [
   "--clean", "--no-save-config", "--no-status-bar", "--exec",
@@ -205,10 +217,11 @@ const jail = [
   "--no-network", ...hosts.flatMap((host) => ["--allow-host", host]),
   "--egress-log", at("out/egress.jsonl"), "--run-summary", at("out/summary.json"),
   // every workspace entry on its own: ai-jail ignores a writable map inside a read-only one
-  ...fs.readdirSync(at("ws")).filter((e) => e !== "src" && e !== "target").flatMap((e) => ["--map", at(`ws/${e}`)]),
+  ...fs.readdirSync(at("ws")).filter((e) => e !== "src" && e !== "target" && !opt.hide.includes(e)).flatMap((e) => ["--map", at(`ws/${e}`)]),
   "--rw-map", at("ws/src"), "--rw-map", `${at("scratch")}:${at("ws/target")}`,
-  "--rw-map", `${state}:${home}/${h.state}`, "--rw-map", `${at("acpx")}:${home}/.acpx`,
+  ...stateMaps, "--rw-map", `${at("acpx")}:${home}/.acpx`,
   ...(opt.driver ? ["--map", at("driver"), "--env", "SPIKE_CANARY=visible"] : []),
+  ...homeSkills.flatMap(([from, to]) => ["--map", `${path.resolve(from)}:${home}/${to}`]),
   "--map", at("mcp.json"), "--map", at("mcp-server.mjs"),
   "--map", node, "--map", `${spike}/npm`, ...h.ro().flatMap((p) => ["--map", p]),
   ...(h.env ?? []).flatMap((name) => ["--env", name]),
