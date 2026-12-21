@@ -2,11 +2,11 @@
 
 Issue #4, run on 2026-12-21. Scripts and samples: [spikes/acpx-cli](../../spikes/acpx-cli/README.md).
 
-**Answer: it works for OpenCode, Codex and Claude Code.** All three run without a terminal, with only their login copied into a per-run state directory, with one or two hosts open, and with clean NDJSON on stdout. Antigravity and DeepSeek Harness start inside the jail and fail for lack of a login; their live cases are still to run.
+**Answer: it works for all five harnesses.** They run without a terminal, with only their login copied into a per-run state directory, with one or two hosts open, and with clean NDJSON on stdout. DeepSeek Harness ran on OpenCode Go with an API key; see #5 for the backends.
 
 Two results change the design:
 
-1. **acpx's permission policy does not stop writes by default.** With `{"defaultAction":"deny"}`, all three harnesses wrote a file and sent no permission request. Each needs its own mode set first (see [Permissions](#permissions)).
+1. **acpx's permission policy does not stop writes by default.** With `{"defaultAction":"deny"}`, OpenCode, Codex, Claude Code and DeepSeek Harness wrote a file and sent no permission request. Each needs its own mode set first (see [Permissions](#permissions)). Only Antigravity asks by default.
 2. **ai-jail ignores a writable map inside a read-only one.** A read-only workspace with writable paths needs one map per entry (see [Workspace](#workspace)).
 
 ## Versions
@@ -25,7 +25,7 @@ Two results change the design:
 
 The Codex and Claude adapters bring their own harness. The `codex` and `claude` commands on the host are not used.
 
-Models: `gpt-5.6-luna` (effort `low`), `haiku` (Claude Haiku 5.5) and `opencode-go/deepseek-v4.1-flash` (effort `low`).
+Models: `gpt-5.6-luna` (effort `low`), `haiku` (Claude Haiku 5.5), `gemini-4-hydrogen` (effort `low`) and `deepseek-v4.1-flash` on OpenCode Go for OpenCode and DeepSeek Harness.
 
 ## Results
 
@@ -33,20 +33,22 @@ Models: `gpt-5.6-luna` (effort `low`), `haiku` (Claude Haiku 5.5) and `opencode-
 | --- | --- | --- | --- | --- | --- |
 | Starts without a terminal, no onboarding or prompt | pass | pass | pass | pass | pass |
 | stdout holds only NDJSON | pass | pass | pass | pass | pass |
-| Runs with only the login in a per-run state directory | pass | pass | pass | not tried | not tried |
-| `--model` | pass | pass | pass | not tried | not tried |
-| Effort option | pass, `effort` | pass, `reasoning_effort` | pass, `effort` (on `sonnet`) | not tried | not tried |
-| Usage at the end of the turn | pass | pass | pass | not tried | not tried |
-| Lists and calls an MCP server from `--mcp-config` | pass | pass | pass | not tried | not tried |
-| acpx policy refuses a write, harness defaults | **fail** | **fail** | **fail** | not tried | not tried |
-| acpx policy refuses a write, after setting the harness's mode | pass, exit 5 | pass, exit 5 | pass, exit 5 | not tried | not tried |
-| Read-only mount refuses a write | pass | pass | pass | not tried | not tried |
-| Only the model hosts open | pass | pass | pass | not tried | not tried |
-| Two runs at once, each with its own copy of the login | pass | pass | pass | not tried | not tried |
+| Runs with only the login in a per-run state directory | pass | pass | pass | pass | pass, key in a variable |
+| `--model` | pass | pass | pass | pass, id without the effort suffix | pass, id is a JSON pair |
+| Effort option | pass, `effort` | pass, `reasoning_effort` | pass, `effort` (on `sonnet`) | pass, `thought_level` | pass, `reasoning_effort` |
+| Token usage in the ACP messages | pass | pass | pass | pass | **fail**, only the context size |
+| Lists and calls an MCP server from `--mcp-config` | pass | pass | pass | pass | pass, command must be an absolute path |
+| acpx policy refuses a write, harness defaults | **fail** | **fail** | **fail** | pass, exit 5 | **fail** |
+| acpx policy refuses a write, after setting the harness's mode | pass, exit 5 | pass, exit 5 | pass, exit 5 | not needed | pass, exit 5 |
+| Read-only mount refuses a write | pass | pass | pass | pass | pass |
+| Only the model hosts open | pass | pass | pass | pass | pass |
+| Two runs at once, each with its own copy of the login | pass | pass | pass | pass | pass |
 | Without a login | exit 1, see below | exit 1, `-32000` | exit 1, `-32000` | exit 1, `-32000` | exit 1, `-32603` |
-| `--timeout` | exit 3 | exit 3 | exit 3 | not tried | not tried |
+| `--timeout` | exit 3 | exit 3 | exit 3 | exit 3 | exit 3 |
 
 OpenCode without a login still offers its free models, so the run fails only because the requested model is missing (`-32603`). The error text of DeepSeek Harness names the missing `DEEPSEEK_API_KEY`.
+
+`agy models` prints ids such as `gemini-4-hydrogen-low`, but ACP accepts only `gemini-4-hydrogen` and takes the effort as a separate option. DeepSeek Harness names a model `["opencode-go","deepseek-v4.1-flash"]`, provider and model in one JSON string.
 
 ## Flags
 
@@ -64,12 +66,14 @@ For every harness:
 | OpenCode | `opencode.ai` | `~/.local/share/opencode` | what `opencode auth export` prints, loaded with `opencode auth import` | the OpenCode package |
 | Codex | `chatgpt.com` | `~/.codex` | `auth.json` | none |
 | Claude Code | `api.anthropic.com` | `~/.claude` | `.credentials.json` | none |
-| Antigravity | not known; it tried `play.googleapis.com` | `~/.gemini` | not known | the `agy` binary |
-| DeepSeek Harness | not known | `~/.dsh` | `DEEPSEEK_API_KEY` | none |
+| Antigravity | `googleapis.com` | `~/.gemini` | `antigravity-cli/antigravity-oauth-token-unified`, the empty marker file `…-unified-session` next to it, and `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` | the `agy` binary |
+| DeepSeek Harness | the backend's host, here `opencode.ai` | `~/.dsh` | the variable named in the provider's `apiKeyEnv` | none |
 
 `--allow-host` includes subdomains. OpenCode also fetched its catalogue from `models.opencode.ai`. `models.dev` was allowed and never used.
 
-Refused hosts that did no harm: `*.oaiusercontent.com` (Codex), `mcp-proxy.anthropic.com` and `http-intake.logs.us5.datadoghq.com` (Claude Code).
+Refused hosts that did no harm: `*.oaiusercontent.com` (Codex), `mcp-proxy.anthropic.com` and `http-intake.logs.us5.datadoghq.com` (Claude Code), `lh3.googleusercontent.com` (Antigravity).
+
+Without the marker file, Antigravity says it is not signed in, although the token is there. Pass a key with `--env NAME`, which copies the variable from the environment; `--env NAME=VALUE` would show the key in the process list.
 
 ## Workspace
 
@@ -102,40 +106,45 @@ A second sandbox does not fix the layout: `bwrap` cannot run inside the jail (`F
 
 ## Permissions
 
-Default modes: Claude Code `auto`, Codex `agent`, OpenCode `build`. In these modes the harness approves its own writes and acpx never sees a request. Codex even runs its own automatic reviewer, which shows up as a tool call named "Guardian Review" and adds about 3 s per command.
+Default modes: Claude Code `auto`, Codex `agent`, OpenCode `build`, DeepSeek Harness `workspace-write`. In these modes the harness approves its own writes and acpx never sees a request. Codex even runs its own automatic reviewer, which shows up as a tool call named "Guardian Review" and adds about 3 s per command.
 
 | Harness | Setting that sends writes to acpx | Refused write | Reads |
 | --- | --- | --- | --- |
 | Claude Code | `--config-option mode=default` | the agent is told and finishes its turn, exit 5 | no request |
 | Codex | `--config-option mode=read-only` or `workspace-write` | the turn ends, exit 5 | a shell command asks first, even to read a file |
 | OpenCode | `OPENCODE_CONFIG_CONTENT={"permission":{"edit":"ask","bash":"ask","webfetch":"ask"}}` | the turn ends, exit 5 | no request |
+| Antigravity | none, its mode `default` asks; `accept-edits` does not | the turn ends, exit 5 | the read tool sends no request, a shell search or listing does |
+| DeepSeek Harness | `DSH_PERMISSION_MODE=read-only` in the environment | the agent is told and finishes its turn, exit 5 | no request |
 
-- For Codex, a policy that approves only `read` and `search` blocks `head README.md`, because its kind is `execute`. A `locate` contract on Codex must approve `execute` and rely on the read-only mount, or give it another way to read.
+- For Codex, a policy that approves only `read` and `search` blocks `head README.md`, because its kind is `execute`. Antigravity has the same problem when it chooses `rg` or `find`: two of the five read-only tasks ended with exit 5. A `locate` contract on either must approve `execute` and rely on the read-only mount, or give it another way to read.
 - OpenCode's `plan` mode refuses by itself, without a request. The `permissions` (plural) form of its config was silently ignored, and the write went through: a wrong key fails open.
+- DeepSeek Harness reports every tool with the kind `other`, and its permission request has no title. A policy by kind cannot tell a read from a write there.
 - A mode is a request to code that runs inside the jail. The mounts are the only boundary that held in every case.
 
 ## Login and token refresh
 
-The copy of the login is enough: no harness needed other files, and the host's logins still worked after more than 50 runs. **A token refresh inside a copy was not tested.** Codex and Claude Code store a refresh token, and if the provider replaces it on use, a refresh in the copy would log the host out. The runs were made while the access tokens had hours left. Until this is known, the executor should refuse a login that expires during the run.
+The copy of the login is enough: no harness needed other files, and the host's logins still worked after more than 100 runs. **A token refresh inside a copy was not tested.** Codex and Claude Code store a refresh token, and if the provider replaces it on use, a refresh in the copy would log the host out. The runs were made while the access tokens had hours left. Until this is known, the executor should refuse a login that expires during the run.
 
 ## Events, for ADR 0004
 
-| Question | OpenCode | Codex | Claude Code |
-| --- | --- | --- | --- |
-| Usage fields | input, output, cache read, reasoning, total | input, output, cache read, cache write, reasoning, total | input, output, cache read, cache write, total |
-| Input includes cache | no | no | no |
-| Output includes reasoning | **no** | yes | no reasoning count |
-| Usage per model | no | yes, in `_meta.quota.model_usage` | yes, and it lists a hidden `haiku` call that the total leaves out |
-| Cost | `0` | none | a price in USD, although the plan is flat |
-| Plan usage | none | `quota/status_update`: percent used per window | `quota/status_update`: percent used per window |
-| Model call boundaries | none | `usage_update` during the turn, no start | `usage_update` during the turn, no start |
+| Question | OpenCode | Codex | Claude Code | Antigravity | DeepSeek Harness |
+| --- | --- | --- | --- | --- | --- |
+| Usage fields | input, output, cache read, reasoning, total | input, output, cache read, cache write, reasoning, total | input, output, cache read, cache write, total | input, output, cache read, cache write, reasoning, total | context size only; tokens are in its session log |
+| Input includes cache | no | no | no | no | no |
+| Output includes reasoning | **no** | yes | no reasoning count | yes | not known |
+| Usage per model | no | yes, in `_meta.quota.model_usage` | yes, and it lists a hidden `haiku` call that the total leaves out | no | yes, in the session log |
+| Cost | `0` | none | a price in USD, although the plan is flat | none | none |
+| Plan usage | none | `quota/status_update`: percent used per window | `quota/status_update`: percent used per window | none | none |
+| Model call boundaries | none | `usage_update` during the turn, no start | `usage_update` during the turn, no start | `usage_update` with the token counts, no start | `step/start` and `step/end` in the session log |
 
-- The field sums were checked against the reported total: `input + cache read + cache write + output` for Codex and Claude Code, and the same plus reasoning for OpenCode.
+- The field sums were checked against the reported total: `input + cache read + cache write + output` for Codex, Claude Code and Antigravity, and the same plus reasoning for OpenCode.
 - To follow ADR 0004, input is the sum of input, cache read and cache write, and OpenCode's output needs its reasoning added.
-- Usage arrives once, with the end of the turn. A run that times out reports none, so its usage is `unknown`.
-- Model time stays `unknown` for all three: nothing marks the start of a model call.
-- No event has a timestamp. The samples hold the arrival time.
-- Tool calls have an id, a kind, a first event and a final status, so tool time can be measured. Claude Code and OpenCode also send `pending` first.
+- The final usage arrives with the end of the turn. A run that times out has none, so its usage is `unknown`.
+- The DeepSeek Harness session log is `~/.dsh/sessions/<workspace>/<session>/session.v4.jsonl.zstd`. It has a time in ms on every line, the start and end of each step, and input, output and cache read tokens per step. The executor must read it before it deletes the state directory.
+- Model time stays `unknown` for the other four: nothing marks the start of a model call.
+- DeepSeek Harness sends each message whole, not in chunks, so its time to first token over ACP is the time to the first complete message.
+- No ACP event has a timestamp. The samples hold the arrival time.
+- Tool calls have an id, a kind, a first event and a final status, so tool time can be measured. Claude Code and OpenCode also send `pending` first; Antigravity uses `pending` for the wait on a permission.
 - The plan percentage has a resolution of about 1 %, too coarse for one small run.
 - No rate limit occurred, so its shape is not known.
 
@@ -150,6 +159,4 @@ The copy of the login is enough: no harness needed other files, and the host's l
 
 ## Still open
 
-- Antigravity: needs a login on the host.
-- DeepSeek Harness: needs an API key, shared with #5.
 - Token refresh in a copied login, and a rate limit.
