@@ -186,6 +186,13 @@ process.on("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => process.exit(130));
 if (!c.noauth) h.login(state);
+// a run must not renew the login: that could invalidate the host's. An empty value stops Antigravity, a missing one also Codex
+const withoutRefresh = (value) =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, /^refresh_?token$/i.test(k) ? "removed" : withoutRefresh(v)]))
+    : value;
+for (const f of ["auth.json", ".credentials.json", "antigravity-cli/antigravity-oauth-token-unified"].map((f) => `${state}/${f}`))
+  if (fs.existsSync(f)) fs.writeFileSync(f, JSON.stringify(withoutRefresh(JSON.parse(fs.readFileSync(f, "utf8")))));
 fs.mkdirSync(at("acpx"));
 fs.writeFileSync(at("acpx/config.json"), JSON.stringify({ agents: { [harness]: { argv: h.argv() } } }));
 fs.writeFileSync(at("mcp.json"), JSON.stringify({

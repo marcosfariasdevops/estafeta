@@ -124,7 +124,9 @@ Default modes: Claude Code `auto`, Codex `agent`, OpenCode `build`, DeepSeek Har
 
 ## Login and token refresh
 
-The copy of the login is enough: no harness needed other files, and the host's logins still worked after more than 100 runs. **A token refresh inside a copy was not tested.** Codex and Claude Code store a refresh token, and if the provider replaces it on use, a refresh in the copy would log the host out. The runs were made while the access tokens had hours left. Until this is known, the executor should refuse a login that expires during the run.
+The copy of the login is enough: no harness needed other files, and the host's logins still worked after more than 100 runs. Codex, Claude Code and Antigravity store a refresh token, and if the provider replaces it on use, a refresh in the copy would log the host out.
+
+**The refresh token is not needed for a run.** With a placeholder in its place, all three answered normally (one `s2` run each). With an empty value, Antigravity said `Authentication required`; with the field missing, Codex did so too. The runner now always writes the placeholder. The earlier runs copied the real one, while the access tokens had hours left. What happens when an access token expires during a run was not tested. See [ADR 0003](../adr/0003-backends-and-billing.md).
 
 ## Events, for ADR 0004
 
@@ -177,4 +179,4 @@ ai-jail alone adds about 17 ms (`ai-jail … -- true`, five runs). The first chu
 
 ## Still open
 
-- Token refresh in a copied login, and a rate limit.
+- A rate limit, and an access token that expires during a run.
