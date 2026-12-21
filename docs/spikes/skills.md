@@ -16,7 +16,7 @@ Versions: acpx 0.27.1, ai-jail 3.10.1, codex-acp 2.16.1 (Codex 0.178.0), claude-
 | Antigravity | `~/.agents/skills` | `/name`, the model then reads the file | yes | yes, `.agents/skills` | yes | works |
 | DeepSeek Harness | `~/.agents/skills` | `/name` | yes | yes, `.agents/skills` | yes | works |
 
-"Activated by" comes from the `quiet` skill, whose description matches no question: without its name, no harness loaded it. **Put it first in the prompt:** after the question, `/name` did nothing on Claude Code. It still worked on OpenCode, Codex and DeepSeek Harness; Antigravity was not tried. "Inline text" is the body of the skill at the start of the prompt, on a harness without the skill.
+"Activated by" comes from the `quiet` skill, whose description matches no question: without its name, no harness loaded it. **Put it first in the prompt:** after the question, the name with its sign did nothing on Claude Code. It still worked on OpenCode, Codex and DeepSeek Harness; Antigravity was not tried. "Inline text" is the body of the skill at the start of the prompt, on a harness without the skill.
 
 - **The wrong sign fails without an error.** Codex answered "I'm using the `spike-quiet` skill as requested" to `/spike-quiet` and to `@spike-quiet`, and did not follow it. The executor must know the sign and must not trust the claim.
 - All five have a native activation, so inline text is a fallback only. It is also the only way that needs no mount.
