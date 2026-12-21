@@ -43,6 +43,7 @@
     }
   },
   "if": {
+    "type": "object",
     "properties": {
       "status": {
         "const": "succeeded"

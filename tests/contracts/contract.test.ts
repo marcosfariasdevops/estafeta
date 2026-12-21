@@ -88,6 +88,7 @@ test("JSON is accepted too, and a broken or unknown file is refused by name", ()
   assert.equal(loadContract(good, "/repo").id, "find");
   for (const file of [
     put("bad.json", "{"),
+    put("lines.json", "{\n  \x1b[2J: 1\n}"),
     put("bad.toml", "kind = "),
     put("contract.yaml", "kind: locate"),
     join(dir, "missing.toml"),
@@ -97,7 +98,7 @@ test("JSON is accepted too, and a broken or unknown file is refused by name", ()
       (error) =>
         error instanceof InputError &&
         error.message.startsWith(`${file}: `) &&
-        !error.message.includes("\n"),
+        !/\p{Cc}/u.test(error.message),
     );
 });
 
@@ -216,6 +217,21 @@ test("a target must be readable", () => {
     );
 });
 
+test("a target without a wildcard cannot hold more than read", () => {
+  for (const [read, target] of [
+    ["src/lib", "src"],
+    ["src/lib", "."],
+    ["src/lib", "src/"],
+  ])
+    refused(
+      { ...locate, read: [read], targets: [target] },
+      "targets[0]",
+      /outside read/,
+    );
+  for (const target of ["app/(..)photo/**", "notes (copy).git"])
+    assert.deepEqual(problems({ ...locate, targets: [target] }), [], target);
+});
+
 test("scratch cannot hold a write path, because it is never committed", () => {
   for (const scratch of ["src", "src/"])
     refused(
@@ -256,7 +272,7 @@ test("estafeta's own state cannot be part of the scope", () => {
   refused({ ...locate, deny: ["config"] }, "read", state, "/");
   refused({ ...locate, deny: ["config"], cwd: "/" }, "read", state);
   refused(
-    { ...locate, read: ["state/estafeta/ledger"], targets: ["state"] },
+    { ...locate, read: ["state/estafeta/ledger"], targets: ["state/**"] },
     "read[0]",
     state,
     "/",
