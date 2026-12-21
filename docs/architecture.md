@@ -57,10 +57,13 @@ flowchart TB
   guard -- outside scope --> record
   guard -- inside scope --> check{Check}
   check -- fails, attempts left --> prompt
-  check -- fails, none left --> record
+  check -- "fails, no attempts left, on_fail = next-profile" --> next[One extra attempt: new session on the first fallback]
+  next --> prompt
+  check -- fails, nothing left --> record
   check -- passes --> review{Review}
   review -- approved or not requested --> commit[Commit]
-  review -- anything else --> record
+  review -- changes, attempts left --> prompt
+  review -- "unclear, or changes with no attempts left" --> record
   commit --> record[Ledger record]
 ```
 
@@ -138,7 +141,7 @@ estafeta's own protections on top of ai-jail: permissions limited to the scope, 
 
 #### Diff guard
 
-The comparison of the workspace with its state before the round, git-ignored files included. A change outside the write paths ends the run.
+The comparison, after every round, of the workspace with its state at the start of the run, git-ignored files included. A change outside the write paths ends the run. The only exception is `scratch`: git-ignored paths that the contract lets the check write, which are never committed.
 
 ### Measuring
 
@@ -164,7 +167,7 @@ Where a token count comes from:
 
 - `reported`: the adapter sent it.
 - `backend`: a usage endpoint of the provider returned it.
-- `estimated`: a tokenizer or heuristic computed it. For input it is a lower bound.
+- `estimated`: a tokenizer or heuristic computed it. For input it is always a lower bound; for output it is one when the harness does not stream the reasoning.
 - `unknown`: nobody knows it. It is never written as 0.
 
 #### Price table
@@ -203,6 +206,6 @@ Measured results that support a recommendation. Its class is one of the followin
 - Run on macOS or Windows in version 1.
 - Keep memory between sessions. A user who wants memory adds an MCP server to a profile.
 - Schedule dependent contracts in version 1.
-- Merge, push or open pull requests: `implement` ends with a commit on the branch the caller created.
-- Send data anywhere by itself. Publishing evidence takes an explicit action.
+- Merge, push or open pull requests: an approved `implement` run, or one that skips the review, ends with a commit on the branch the caller created; any other ends without one.
+- Upload ledgers, traces or evidence by itself: publishing evidence takes an explicit action. The harness does send code to the backend of the chosen profile.
 - Replace ai-jail or copy its code: it is an external program.
