@@ -59,7 +59,7 @@ estafeta reads the kind of login, never its owner, before each run:
 | Harness | Provider | `flat` when | `metered` when |
 | --- | --- | --- | --- |
 | Codex | `openai` | the login is a ChatGPT account | it is an API key |
-| Claude Code | `anthropic` | the login is a Claude account | it is an API key |
+| Claude Code | `anthropic` | the login is a Claude account on a Pro, Max or Team plan | any other kind, such as an API key or an Enterprise plan, which can charge per use |
 | Antigravity | `google` | the login is a Google account | any other kind |
 | OpenCode | `opencode` | the model id starts with `opencode-go/` | any other model id |
 

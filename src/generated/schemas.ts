@@ -26,11 +26,11 @@ export type McpServer = {
   /**
    * Variables the command gets from the environment of estafeta.
    *
-   * Items: the name of an environment variable, never its value
+   * Items: the name of an environment variable in capitals, never its value
    */
   env?: string[];
   /**
-   * an https URL without user
+   * an https URL without user or query
    */
   url?: string;
 };
@@ -275,7 +275,7 @@ export interface Backend {
   base_url: string;
   protocols: Protocols;
   /**
-   * the name of an environment variable, never its value
+   * the name of an environment variable in capitals, never its value
    */
   key_env?: string;
   billing: Billing;

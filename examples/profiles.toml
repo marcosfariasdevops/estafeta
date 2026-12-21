@@ -23,7 +23,7 @@ protocols = { openai-chat = "", anthropic-messages = "/anthropic" }
 
 # The name of a harness stands for its own login.
 [backends.codex]
-overflow = "refuse"
+overflow = "refuse" # only when the account has no credits to spend after its limit
 
 [profiles.daily]
 harness = "deepseek-harness"

@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -37,6 +44,7 @@ const saved = { ...process.env };
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "estafeta-"));
   process.env.XDG_STATE_HOME = "/state";
+  process.env.XDG_CONFIG_HOME = "/config";
   process.env.ESTAFETA_CONFIG = "/config/profiles.toml";
 });
 after(() => {
@@ -227,6 +235,39 @@ test("a target without a wildcard cannot hold more than read", () => {
     );
   for (const target of ["app/(..)photo/**", "notes (copy).git"])
     assert.deepEqual(problems({ ...locate, targets: [target] }), [], target);
+});
+
+test("the default and the real directory of the configuration are protected", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "estafeta-")));
+  const saved = { ...process.env };
+  try {
+    mkdirSync(join(dir, "dotfiles"));
+    mkdirSync(join(dir, "config", "estafeta"), { recursive: true });
+    writeFileSync(join(dir, "dotfiles", "profiles.toml"), "version = 1");
+    symlinkSync(
+      join(dir, "dotfiles", "profiles.toml"),
+      join(dir, "config", "estafeta", "profiles.toml"),
+    );
+    process.env.XDG_CONFIG_HOME = join(dir, "config");
+    delete process.env.ESTAFETA_CONFIG;
+    const own = /estafeta's own configuration/;
+    refused(
+      { ...locate, read: ["dotfiles"], targets: ["dotfiles"] },
+      "read[0]",
+      own,
+      dir,
+    );
+    process.env.ESTAFETA_CONFIG = "/other/profiles.toml";
+    refused(
+      { ...locate, read: ["config"], targets: ["config"] },
+      "read[0]",
+      own,
+      dir,
+    );
+  } finally {
+    process.env = saved;
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("scratch cannot hold a write path, because it is never committed", () => {

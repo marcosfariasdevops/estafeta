@@ -43,9 +43,13 @@ export const harnesses: Record<Harness, HarnessFacts> = {
     login: {
       provider: "anthropic",
       file: ".claude/.credentials.json",
-      // a login that pays per use has no subscription here
+      // an enterprise plan can charge per use
       billing: (login) =>
-        field(login, "claudeAiOauth", "subscriptionType") ? "flat" : "metered",
+        ["pro", "max", "team"].includes(
+          field(login, "claudeAiOauth", "subscriptionType"),
+        )
+          ? "flat"
+          : "metered",
     },
   },
   antigravity: {

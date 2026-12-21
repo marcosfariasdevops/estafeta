@@ -138,6 +138,7 @@ test("skill rules match by model, backend, harness and kind", () => {
     skill_rules: [
       { model: "deepseek-*", kinds: ["implement"], active: ["ponytail"] },
       { backend: "g?", harness: "deepseek*", available: ["cheap"] },
+      { backend: "go", kinds: ["review"], active: ["checklist"] },
       { model: "deepseek-v4", active: ["never"] },
       { model: "deepseek.v4*", active: ["never"] },
     ],
@@ -155,6 +156,11 @@ test("skill rules match by model, backend, harness and kind", () => {
   assert.deepEqual(skills("api", "locate"), none);
   assert.deepEqual(skills("api", "review"), none);
   assert.deepEqual(skills("claude", "implement"), none);
+  // only a rule that names the review reaches it
+  assert.deepEqual(skills("listed", "review"), {
+    available: [],
+    active: ["checklist"],
+  });
   assert.deepEqual(skills("without", "implement"), {
     available: ["extra", "cheap"],
     active: [],
@@ -163,6 +169,43 @@ test("skill rules match by model, backend, harness and kind", () => {
     available: ["extra", "cheap"],
     active: ["own", "ponytail"],
   });
+});
+
+test("a glob with many wildcards is matched quickly", () => {
+  const config = validateConfig({
+    version: 1,
+    profiles: { a: { harness: "codex", model: "a".repeat(200) } },
+    skill_rules: [
+      { model: `${"*a".repeat(60)}b`, active: ["never"] },
+      { model: `${"*a".repeat(60)}*`, active: ["always"] },
+    ],
+  });
+  const start = performance.now();
+  const { skills } = resolveProfile(config, "a", "locate", flat);
+  assert.deepEqual(skills.active, ["always"]);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test("changing a session does not change the next one", () => {
+  const config = validateConfig({
+    version: 1,
+    backends: example.backends,
+    mcp: { docs: { command: "docs-server", args: ["a"] } },
+    profiles: {
+      a: {
+        harness: "deepseek-harness",
+        model: "m",
+        backend: "go",
+        mcp: ["docs"],
+      },
+    },
+  });
+  const first = resolveProfile(config, "a", "locate", flat);
+  first.mcp.docs?.args?.push("b");
+  if (first.backend.endpoint) first.backend.endpoint.headers.x = "y";
+  const second = resolveProfile(config, "a", "locate", flat);
+  assert.deepEqual(second.mcp.docs?.args, ["a"]);
+  assert.equal(second.backend.endpoint?.headers.x, undefined);
 });
 
 test("the sandbox policy and the MCP servers come with their values", () => {
@@ -217,8 +260,10 @@ test("the billing of a login follows its kind, and an unknown kind is metered", 
     const claude = ".claude/.credentials.json";
     put(claude, { claudeAiOauth: { subscriptionType: "max" } });
     assert.equal(billing("claude"), "flat");
-    put(claude, { claudeAiOauth: { subscriptionType: null } });
-    assert.equal(billing("claude"), "metered");
+    for (const subscriptionType of [null, "enterprise", "new"]) {
+      put(claude, { claudeAiOauth: { subscriptionType } });
+      assert.equal(billing("claude"), "metered");
+    }
 
     put(agy, { auth_method: "consumer" });
     assert.equal(billing("antigravity"), "flat");
