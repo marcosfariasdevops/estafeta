@@ -12,6 +12,10 @@ An orchestrator (a person, Claude Code, Codex, Antigravity, OpenCode, DeepSeek H
 - **Two interfaces.** A CLI and an MCP server with the same contracts.
 - **Sandboxed.** ai-jail around acpx and every agent it starts, plus estafeta's own layer (path-scoped permissions, masks for harness config in the workspace, read-only git metadata, a post-run diff guard).
 
+## Requirements
+
+Version 1 supports Linux only: on macOS, ai-jail differs in network and mount behaviour. Node `^24.22.3 || >=26.13.1` and pnpm are needed to build from source; see [docs/testing.md](docs/testing.md).
+
 ## Name
 
 *Estafeta* is Portuguese for a courier who carries messages from one post to the next: work passed between agents, each in its own lane.
