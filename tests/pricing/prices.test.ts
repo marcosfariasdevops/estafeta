@@ -238,6 +238,30 @@ test("a price or a condition that the parser does not know is refused", async ()
       /unknown key unit/,
     ],
     [dev((cost) => (cost.currency = "CNY")), /unknown key currency/],
+    [
+      {
+        "https://models.test/": changed("models-dev.json", ({ openai }) => {
+          openai.models["gpt-5.6-luna"].currency = "CNY";
+        }),
+      },
+      /gpt-5.6-luna: has its own currency/,
+    ],
+    [
+      {
+        "https://models.test/": changed("models-dev.json", ({ openai }) => {
+          openai.currency = "CNY";
+        }),
+      },
+      /^Error: openai: has its own currency/,
+    ],
+    [
+      {
+        "https://go.test/models": changed("opencode-go.json", (list) => {
+          list.currency = "CNY";
+        }),
+      },
+      /unknown key currency/,
+    ],
     [dev((cost) => (cost.reasoning = 9)), /reasoning has its own price/],
     [dev((cost) => (cost.multipliers = [])), /unknown key multipliers/],
     [dev((cost) => (cost.tiers[0].tier.type = "output")), /tier by output/],

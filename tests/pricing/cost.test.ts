@@ -438,7 +438,18 @@ test("the wall clock at the turn or the call decides the peak price", () => {
     // the end of the turn says nothing about a call with its own time
     if (calls) wall = Date.parse("2026-12-21T12:00Z");
     turn.end();
-    return recorder.finish({ status: "succeeded" }).cost?.metered;
+    const { cost } = recorder.finish({ status: "succeeded" });
+    const written = readTrace(recorder.file).find(
+      (record) =>
+        record.type === "span" &&
+        record.name === (calls ? "model_call" : "turn"),
+    );
+    assert.ok(written?.type === "span");
+    const { attributes } = written;
+    const time = (clock: string) => `2026-12-21T${clock}:00.000Z`;
+    assert.equal(attributes["estafeta.time.started_at"], time(from));
+    assert.equal(attributes["estafeta.time.ended_at"], time(to));
+    return cost?.metered;
   };
   for (const calls of [false, true]) {
     assert.deepEqual(cost("02:00", "03:00", calls), { value: 0.3 });

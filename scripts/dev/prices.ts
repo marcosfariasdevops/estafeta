@@ -72,7 +72,9 @@ ${stringify(prices)}`;
 }
 
 function modelsDev(name: string, text: string): Record<string, ModelPrice> {
-  const models = object(object(object(JSON.parse(text))[name]).models);
+  const provider = object(object(JSON.parse(text))[name]);
+  if (provider.currency !== undefined) throw new Error("has its own currency");
+  const models = object(provider.models);
   const found: Record<string, ModelPrice> = {};
   for (const [id, model] of Object.entries(models)) {
     const { cost, modalities, currency } = object(model);
@@ -125,7 +127,7 @@ function rates(cost: Json) {
 
 function openCodeGo(text: string): Record<string, ModelPrice> {
   const found: Record<string, ModelPrice> = {};
-  for (const item of array(object(JSON.parse(text)).data)) {
+  for (const item of array(only(JSON.parse(text), "object", "data").data)) {
     const { id, type, cost, go, currency } = object(item);
     if (typeof id !== "string") throw new Error("a model without an id");
     if (type !== "chat") continue;

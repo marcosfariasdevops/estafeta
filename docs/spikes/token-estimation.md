@@ -12,7 +12,7 @@ Issue #21, run on 2026-12-21. Scripts, prompts and samples: [spikes/tokenizer](.
 | Gemini (`gemini-4-hydrogen`) | `o200k_base` × 1.1 | 7.9 %, 15.5 % | 6.1 %, 9.7 % |
 | Any other | characters / 3 | 20 to 29 %, 48 % | 21 to 38 %, 72 % |
 
-Five input texts (English prose, code, JSON, Portuguese prose, a diff) and five answers per model. For Claude and Gemini, the factor used on a text came from the other four, so the error is not measured on the text that set it; the table's factor is rounded from all of them. The last row is the fixed rule of three characters per token, with the range of the means over the five models and the worst text of all. The output errors compare the visible answer with the output without reasoning.
+Five input texts (English prose, code, JSON, Portuguese prose, a diff) and five answers per model. For Claude and Gemini, the factor used on a text came from the other four, so the error is not measured on the text that set it; the table's factor is rounded from all of them. The last row is the fixed rule of three characters per token, with the range of the means over the five models and the worst text of all. With the rounded factor of 1.45 the worst output error of `haiku` is 41 %, which is what estafeta uses and tests. The output errors compare the visible answer with the output without reasoning.
 
 **The estimate covers only the text estafeta can see, so it is a lower bound for the input, and for the output when the harness does not stream its reasoning.** The hidden part is large; see below.
 

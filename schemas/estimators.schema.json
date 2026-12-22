@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/estimators.schema.json",
+  "title": "EstimatorMap",
+  "description": "Which tokenizer estimates the tokens of a model, pricing/estimators.toml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["estimators"],
+  "properties": {
+    "estimators": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "title": "EstimatorEntry",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["prefixes", "tokenizer"],
+        "properties": {
+          "prefixes": {
+            "description": "How the model ids start. An empty text matches every model.",
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "tokenizer": {
+            "title": "TokenizerName",
+            "type": "string",
+            "enum": ["o200k_base", "deepseek", "characters"]
+          },
+          "factor": {
+            "description": "Tokens of the model per token of the tokenizer.",
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "default": 1
+          }
+        }
+      }
+    }
+  }
+}
