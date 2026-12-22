@@ -33,7 +33,8 @@ export function validate(contracts: string[]): ValidationReport {
         if (config) return checkAgainst(config, contract, entry.warnings);
         entry.warnings.push({
           key: "",
-          message: "checked without its profiles, because of the configuration",
+          message:
+            "checked without its profiles and the privacy rules, because the configuration is not valid",
         });
         return [];
       }),

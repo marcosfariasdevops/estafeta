@@ -21,6 +21,7 @@ deny = ["google"]
 - A workspace above the directory of a rule is covered too, and so are the other directories of the same repository: a `deny` for `~/mono/private` also holds in `~/mono/public`. With a wildcard it is enough that such a directory could exist below the workspace: `~/**/secret` applies to every workspace in your home.
 - `remotes` are written as `host/path`, in any case; an ending `.git` is ignored. The host needs a dot or a `*`, because `acme/*` is most often a forgotten host. All remotes of the repository count, for fetching and for pushing, after the `insteadOf` rewrites of your git configuration.
 - The names of the providers are those of [ADR 0003](adr/0003-backends-and-billing.md#provider-names) and those of your backends. An unknown name in a rule is an error, because a typing error would let the code out. A backend with the provider `unknown` is refused wherever a rule applies.
+- A contract with `history = true` is judged as the whole repository, because its session can read the history of every directory. A rule for one directory then does not replace the default.
 - When git cannot read the repository, the run is refused.
 
 A forbidden first or review profile ends the run as `refused`; a forbidden fallback is skipped and recorded. The error names the rule and the file. Neither a contract nor an MCP call can change a rule: they live only in your configuration.

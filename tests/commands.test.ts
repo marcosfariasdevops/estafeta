@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { check } from "../src/validation.ts";
+import { check, oneLine } from "../src/validation.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const bin = join(root, "bin/estafeta.js");
@@ -175,8 +175,12 @@ test("validate --json prints a report whatever is wrong with an input", () => {
     estafeta(["validate", "--json", good], { env }),
   );
   assert.equal(first.file, deep);
+  assert.match(first.problems[0].message, /nested too deeply/);
   assert.equal(second.valid, true);
-  assert.match(second.warnings[0].message, /without its profiles/);
+  assert.match(
+    second.warnings[0].message,
+    /without its profiles and the privacy/,
+  );
   assert.equal(estafeta(["validate", good], { env }).stdout, "");
 });
 
@@ -228,6 +232,12 @@ deny = ["openai"]
   );
 });
 
+test("a long run of spaces is cleaned quickly", () => {
+  const start = performance.now();
+  assert.equal(oneLine(`a${" ".repeat(200_000)}b\n \n c`).at(-1), "c");
+  assert.ok(performance.now() - start < 1000);
+});
+
 test("a pipe that closes early is not an error", () => {
   const run = spawnSync(
     "bash",
@@ -241,6 +251,17 @@ test("a pipe that closes early is not an error", () => {
   );
   assert.equal(run.stdout, "0\n");
   assert.equal(run.stderr, "");
+  const failed = spawnSync(
+    "bash",
+    [
+      "-c",
+      'set -o pipefail; "$0" "$1" nope 2>&1 | true; echo "$?"',
+      process.execPath,
+      bin,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(failed.stdout, "2\n");
 });
 
 test("validate reports a missing or broken configuration", () => {

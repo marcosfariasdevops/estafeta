@@ -370,7 +370,8 @@ function git(cwd: string, ...args: string[]) {
   });
   if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
     throw new Error("git was not found; install it or add it to PATH");
-  if (run.error) throw run.error;
+  if (run.error)
+    throw new Error(`git cannot run in ${cwd}: ${run.error.message}`);
   return run;
 }
 

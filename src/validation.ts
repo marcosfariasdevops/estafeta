@@ -10,8 +10,10 @@ export interface Problem {
 /** Text from outside as one line that cannot control a terminal. */
 export function oneLine(text: string): string {
   return text
-    .trim()
-    .replace(/\s*\n\s*/g, " ")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ")
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
 }
 
