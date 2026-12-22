@@ -248,6 +248,9 @@ export interface ValidationReport {
 }
 export interface FileReport {
   file: string;
+  /**
+   * Whether the file has no problem. When the configuration is not valid, a contract is checked only by itself, and a warning says so.
+   */
   valid: boolean;
   problems: FileProblem[];
   /**

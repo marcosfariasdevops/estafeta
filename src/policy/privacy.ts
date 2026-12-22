@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
@@ -29,9 +29,17 @@ export interface Refusal {
   message: string;
 }
 
-/** Finds out which repository a workspace belongs to. Throws when git cannot tell. */
-export function findRepository(workspace: string): Repository {
+/**
+ * Finds out which repository a workspace belongs to. Throws when git cannot tell.
+ * With `history`, a session sees every directory of the repository in its .git,
+ * so a rule for the workspace alone does not replace the default.
+ */
+export function findRepository(
+  workspace: string,
+  { history = false }: { history?: boolean } = {},
+): Repository {
   const cwd = realpathSync(workspace);
+  if (!statSync(cwd).isDirectory()) throw new Error("is not a directory");
   const paths = new Set([cwd]);
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
   const aliases = new Set(
@@ -57,6 +65,7 @@ export function findRepository(workspace: string): Repository {
   const top = git(cwd, "rev-parse", "--show-toplevel");
   if (top.status === 0) {
     const path = realpathSync(line(top.stdout));
+    if (history) paths.delete(cwd);
     paths.add(path);
     const below = `/${relative(path, cwd)}`;
     for (const alias of [...aliases])
@@ -359,6 +368,8 @@ function git(cwd: string, ...args: string[]) {
     encoding: "utf8",
     env: { ...env, LC_ALL: "C" },
   });
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
+    throw new Error("git was not found; install it or add it to PATH");
   if (run.error) throw run.error;
   return run;
 }

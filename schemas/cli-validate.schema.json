@@ -26,7 +26,8 @@
             "type": "string"
           },
           "valid": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the file has no problem. When the configuration is not valid, a contract is checked only by itself, and a warning says so."
           },
           "problems": {
             "type": "array",

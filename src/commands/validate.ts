@@ -18,36 +18,54 @@ import { InputError, type Problem } from "../validation.ts";
 /** Checks the user's configuration and these contracts. */
 export function validate(contracts: string[]): ValidationReport {
   let config: Config | undefined;
-  const own = report(configFile(), (file) => {
-    config = loadConfig(file);
+  const own = report("ESTAFETA_CONFIG", (entry) => {
+    entry.file = configFile();
+    config = loadConfig(entry.file);
+    entry.warnings = missingPaths(config);
     return [];
   });
-  if (config) own.warnings = missingPaths(config);
   const files = [
     own,
     ...contracts.map((file) =>
-      report(resolve(file), (path) => {
-        const contract = loadContract(path);
-        return config ? checkAgainst(config, contract) : [];
+      report(file, (entry) => {
+        entry.file = resolve(file);
+        const contract = loadContract(entry.file);
+        if (config) return checkAgainst(config, contract, entry.warnings);
+        entry.warnings.push({
+          key: "",
+          message: "checked without its profiles, because of the configuration",
+        });
+        return [];
       }),
     ),
   ];
   return { version: 1, valid: files.every(({ valid }) => valid), files };
 }
 
-function report(file: string, read: (file: string) => Problem[]): FileReport {
-  let problems: Problem[];
+/** Fills in the entry of one file. Whatever goes wrong with it becomes a problem. */
+function report(
+  file: string,
+  read: (entry: FileReport) => Problem[],
+): FileReport {
+  const entry: FileReport = { file, valid: true, problems: [], warnings: [] };
   try {
-    problems = read(file);
+    entry.problems = read(entry);
   } catch (error) {
-    if (!(error instanceof InputError)) throw error;
-    problems = error.problems;
+    if (error instanceof InputError && error.source === entry.file)
+      entry.problems = error.problems;
+    // the message of an InputError about something else names it
+    else entry.problems = [{ key: "", message: (error as Error).message }];
   }
-  return { file, valid: !problems.length, problems, warnings: [] };
+  entry.valid = !entry.problems.length;
+  return entry;
 }
 
 /** What would make estafeta refuse the contract before any session opens. */
-function checkAgainst(config: Config, contract: Contract): Problem[] {
+function checkAgainst(
+  config: Config,
+  contract: Contract,
+  warnings: Problem[],
+): Problem[] {
   const problems: Problem[] = [];
   const profiles = [["profile", contract.profile, contract.kind]] as [
     string,
@@ -63,7 +81,7 @@ function checkAgainst(config: Config, contract: Contract): Problem[] {
 
   let repository: ReturnType<typeof findRepository> | undefined;
   try {
-    repository = findRepository(contract.cwd);
+    repository = findRepository(contract.cwd, contract);
   } catch (error) {
     problems.push({ key: "cwd", message: (error as Error).message });
   }
@@ -71,20 +89,31 @@ function checkAgainst(config: Config, contract: Contract): Problem[] {
     try {
       const session = resolveProfile(config, name, kind);
       const refusal = repository && refuseSession(config, repository, session);
-      if (refusal) problems.push({ key, message: refusal.message });
+      // a contract without review_profile has only one name to correct
+      if (refusal && (key === "profile" || name !== contract.profile))
+        problems.push({ key, message: refusal.message });
       if (
         key === "profile" &&
         contract.kind === "implement" &&
-        contract.on_fail === "next-profile" &&
-        !session.fallbacks.length
-      )
-        problems.push({
-          key: "on_fail",
-          message: `"next-profile" needs a fallback, and ${name} has none`,
-        });
+        contract.on_fail === "next-profile"
+      ) {
+        const { fallbacks } = session;
+        if (!fallbacks.length)
+          problems.push({
+            key: "on_fail",
+            message: `"next-profile" needs a fallback, and ${name} has none`,
+          });
+        else if (
+          repository &&
+          fallbacks.every((next) => refuseSession(config, repository, next))
+        )
+          warnings.push({
+            key: "on_fail",
+            message: `privacy rules forbid every fallback of ${name} here`,
+          });
+      }
     } catch (error) {
       if (!(error instanceof InputError)) throw error;
-      // a contract without review_profile has only one name to correct
       if (key === "profile" || name !== contract.profile)
         for (const { key: missing, message } of error.problems)
           problems.push({ key, message: `${missing} ${message}` });

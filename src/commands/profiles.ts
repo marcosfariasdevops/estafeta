@@ -3,6 +3,7 @@ import { resolveProfile } from "../config/resolve.ts";
 import type { ProfileEntry, ProfileList } from "../generated/schemas.ts";
 import { configFile } from "../paths.ts";
 import { findRepository, refuseSession } from "../policy/privacy.ts";
+import { oneLine } from "../validation.ts";
 
 /** Lists the profiles of the user's configuration. Throws an InputError. */
 export function listProfiles(cwd = process.cwd()): ProfileList {
@@ -44,7 +45,7 @@ export function listProfiles(cwd = process.cwd()): ProfileList {
 
 /** The list as a table for people. */
 export function formatProfiles({ config, profiles }: ProfileList): string {
-  if (!profiles.length) return `No profiles in ${config}\n`;
+  if (!profiles.length) return `No profiles in ${oneLine(config)}\n`;
   const rows = profiles.map((profile) => {
     const { locate, implement, review } = profile.skills;
     const skills = new Set(
@@ -69,7 +70,7 @@ export function formatProfiles({ config, profiles }: ProfileList): string {
       [...skills].join(", ") || "-",
       profile.mcp.join(", ") || "-",
       notes.filter(Boolean).join("; ") || "-",
-    ];
+    ].map(oneLine);
   });
   const table = [
     [

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { formatProfiles, listProfiles } from "./commands/profiles.ts";
 import { validate } from "./commands/validate.ts";
-import { InputError } from "./validation.ts";
+import { InputError, oneLine } from "./validation.ts";
 
 const HELP = `Usage: estafeta [options] <command>
 
@@ -27,10 +27,23 @@ function version(): string {
 }
 
 const print = (text: string) => process.stdout.write(text);
+/** JSON.stringify leaves some characters that a terminal can act on. */
 const printJson = (value: unknown) =>
-  print(`${JSON.stringify(value, null, 2)}\n`);
+  print(
+    `${JSON.stringify(value, null, 2).replace(
+      /[\p{Zl}\p{Zp}\p{Cf}\x7f-\x9f]/gu,
+      (found) =>
+        found
+          .split("")
+          .map((unit) => unit.charCodeAt(0).toString(16).padStart(4, "0"))
+          .map((code) => `\\u${code}`)
+          .join(""),
+    )}\n`,
+  );
+const printError = (...parts: string[]) =>
+  process.stderr.write(`${oneLine(parts.filter(Boolean).join(": "))}\n`);
 function fail(reason: string): number {
-  process.stderr.write(`estafeta: ${reason}\n`);
+  printError("estafeta", reason);
   return 2;
 }
 
@@ -39,13 +52,11 @@ function runValidate(contracts: string[], json: boolean): number {
   if (json) printJson(report);
   else
     for (const { file, valid, problems, warnings } of report.files) {
-      if (valid) print(`${file}: valid\n`);
+      // without a configuration, nobody knows whether a contract can run
+      if (valid && report.files[0]?.valid) print(`${oneLine(file)}: valid\n`);
       for (const { key, message } of warnings)
-        process.stderr.write(`${file}: warning: ${key}: ${message}\n`);
-      for (const { key, message } of problems)
-        process.stderr.write(
-          `${[file, key, message].filter(Boolean).join(": ")}\n`,
-        );
+        printError(file, "warning", key, message);
+      for (const { key, message } of problems) printError(file, key, message);
     }
   return report.valid ? 0 : 2;
 }
@@ -89,7 +100,8 @@ export function main(args: string[]): number {
     }
   } catch (error) {
     if (error instanceof InputError) {
-      process.stderr.write(`${error.message}\n`);
+      for (const { key, message } of error.problems)
+        printError(error.source, key, message);
       return 2;
     }
     return fail(error instanceof Error ? error.message : String(error));

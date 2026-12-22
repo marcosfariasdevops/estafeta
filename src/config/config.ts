@@ -140,8 +140,8 @@ function holdsSecret(text: string): boolean {
     /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=(?!\d+([\s&]|$))[^\s$/]/i.test(
       text,
     ) ||
-    // without padding, the mix of characters tells it from a word
-    /\b[Bb]asic\s+(?=[A-Za-z+/]*\d)[A-Za-z0-9+/]{8,}/.test(text)
+    // any value but a variable, with or without a scheme in front
+    /\bauthorization\s*:\s*(?!(\w+\s+)?\$)\S/i.test(text)
   );
 }
 

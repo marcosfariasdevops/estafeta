@@ -121,6 +121,128 @@ test("validate warns about a rule for a path that does not exist", () => {
   assert.equal(json.files[0].warnings.length, 1);
 });
 
+test("an error is one line that cannot control the terminal", () => {
+  const clean = (run: ReturnType<typeof estafeta>, lines = 1) => {
+    assert.equal(run.status, 2);
+    assert.equal(run.stderr.split("\n").length, lines + 1, run.stderr);
+    assert.doesNotMatch(
+      (run.stderr + run.stdout).replaceAll("\n", ""),
+      /[\p{Cc}\p{Cf}]/u,
+    );
+  };
+  const evil = "x\x1b[31m\x9b\n/etc/a.toml: valid";
+  clean(estafeta(["validate", `${evil}.toml`]));
+  clean(estafeta([evil]));
+  clean(estafeta(["profiles", evil]));
+  clean(estafeta([`--${evil}`]));
+  clean(estafeta(["profiles"], { env: { ESTAFETA_CONFIG: `/${evil}.toml` } }));
+  const json = estafeta(["validate", "--json", `${evil}.toml`]);
+  clean(json, 0);
+  assert.ok(JSON.parse(json.stdout).files[1].file.endsWith(`${evil}.toml`));
+
+  // git explains an unknown extension over several lines
+  const odd = join(dir, "odd");
+  mkdirSync(odd);
+  spawnSync("git", ["init", "-q"], { cwd: odd });
+  writeFileSync(
+    join(odd, ".git", "config"),
+    "[core]\n\trepositoryformatversion = 1\n[extensions]\n\tfoo = 1\n\tbar = 1\n",
+  );
+  const file = contract("odd.toml", `profile = "daily"\ncwd = "${odd}"`);
+  clean(estafeta(["validate", file]));
+  clean(estafeta(["profiles"], { cwd: "odd" }));
+});
+
+test("validate --json prints a report whatever is wrong with an input", () => {
+  const files = (run: ReturnType<typeof estafeta>) => {
+    assert.equal(run.status, 2);
+    const report = JSON.parse(run.stdout);
+    assert.deepEqual(check("cli-validate", report, { trusted: true }), []);
+    return report.files;
+  };
+  const relative = { env: { ESTAFETA_CONFIG: "a.toml" } };
+  const good = contract("good.toml", 'profile = "nobody"');
+  const [own, other] = files(estafeta(["validate", "--json", good], relative));
+  assert.equal(own.file, "ESTAFETA_CONFIG");
+  assert.match(own.problems[0].message, /absolute path/);
+  assert.match(other.problems[0].message, /ESTAFETA_CONFIG: must be an abs/);
+
+  mkdirSync(join(dir, "deep"));
+  const deep = join(dir, "deep", "deep.json");
+  writeFileSync(deep, `${'{"a":'.repeat(20000)}1${"}".repeat(20000)}`);
+  const env = { ESTAFETA_CONFIG: deep };
+  const [first, second] = files(
+    estafeta(["validate", "--json", good], { env }),
+  );
+  assert.equal(first.file, deep);
+  assert.equal(second.valid, true);
+  assert.match(second.warnings[0].message, /without its profiles/);
+  assert.equal(estafeta(["validate", good], { env }).stdout, "");
+});
+
+test("validate sees what a contract would run into", () => {
+  const work = `cwd = "${join(dir, "work")}"`;
+  const run = estafeta([
+    "validate",
+    contract("once.toml", `profile = "daily"\n${work}`),
+  ]);
+  assert.equal(run.stderr.split("\n").length, 2, run.stderr);
+
+  const mono = join(dir, "mono");
+  mkdirSync(join(mono, "public"), { recursive: true });
+  spawnSync("git", ["init", "-q"], { cwd: mono });
+  mkdirSync(join(dir, "own"));
+  const own = join(dir, "own", "mono.toml");
+  writeFileSync(
+    own,
+    `version = 1
+[profiles.a]
+harness = "codex"
+model = "m"
+fallbacks = ["b"]
+[profiles.b]
+harness = "claude"
+model = "m"
+[privacy.open]
+paths = ["~/mono/public"]
+allow = ["openai"]
+[privacy.default]
+deny = ["openai"]
+`,
+  );
+  const env = { ESTAFETA_CONFIG: own };
+  const at = `profile = "a"\ncwd = "${join(mono, "public")}"\n`;
+  const next = contract("next.toml", `${at}on_fail = "next-profile"`);
+  const warned = estafeta(["validate", next], { env });
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /warning: on_fail: privacy rules forbid every/);
+  const past = contract("past.toml", `${at}history = true`);
+  const refused = estafeta(["validate", past], { env });
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /privacy\.default/);
+
+  const plain = contract("plain.toml", `profile = "a"\ncwd = "${past}"`);
+  assert.match(
+    estafeta(["validate", plain], { env }).stderr,
+    /cwd: is not a directory/,
+  );
+});
+
+test("a pipe that closes early is not an error", () => {
+  const run = spawnSync(
+    "bash",
+    [
+      "-c",
+      'set -o pipefail; "$0" "$1" profiles | true; echo "$?"',
+      process.execPath,
+      bin,
+    ],
+    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir } },
+  );
+  assert.equal(run.stdout, "0\n");
+  assert.equal(run.stderr, "");
+});
+
 test("validate reports a missing or broken configuration", () => {
   const file = join(dir, "none.toml");
   const good = contract("good.toml", 'profile = "daily"');
