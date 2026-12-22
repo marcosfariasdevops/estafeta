@@ -1,6 +1,8 @@
 import { appendFileSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import type {
+  ModelPrice,
+  QuotaWindows,
   ReviewOutcome,
   RunContext,
   RunStatus,
@@ -13,6 +15,8 @@ import type {
   TraceSpan,
 } from "../generated/schemas.ts";
 import { stateDir } from "../paths.ts";
+import { type Amount, addAmounts, costOf } from "../pricing/cost.ts";
+import type { Pricing } from "../pricing/table.ts";
 import { check, InputError } from "../validation.ts";
 import {
   sessionSeconds,
@@ -23,6 +27,7 @@ import {
 import {
   addUsage,
   type Counts,
+  countsOf,
   type Estimators,
   totalTokens,
   usageSpans,
@@ -61,6 +66,12 @@ export interface Outcome {
   observations?: number;
   /** What was learned during the run, such as the version of the adapter. */
   context?: Partial<RunContext>;
+  /**
+   * Whether every flat plan of the run was read, and none was at its limit,
+   * before and after the run. Left out, a plan that may overflow has an
+   * unknown cost.
+   */
+  planHadRoom?: boolean;
 }
 
 type Counter =
@@ -84,6 +95,9 @@ export class Recorder {
   readonly #records: TraceRecord[] = [];
   #spans = 0;
   #finished = false;
+  readonly #startedAt = Date.now();
+  /** Use of each turn as a part of the limits of its plan, per window. */
+  readonly #quota: (QuotaUse | undefined)[] = [];
 
   constructor(options: Options) {
     const { runId, context, brief } = options;
@@ -98,7 +112,7 @@ export class Recorder {
       type: "header",
       schema_version: 1,
       trace_id: runId,
-      started_at: new Date().toISOString(),
+      started_at: new Date(this.#startedAt).toISOString(),
       context: this.clean(context),
       ...(brief !== undefined && { brief: this.clean(brief) }),
     };
@@ -135,6 +149,8 @@ export class Recorder {
       "estafeta.run.review_outcome": reviewOutcome ?? "not_run",
       "estafeta.run.observations": observations,
       "estafeta.time.session": sessionSeconds(this.spans()),
+      ...(outcome.planHadRoom && { "estafeta.cost.plan_had_room": true }),
+      ...this.#quotaFraction(),
     });
     if (context) this.run.describe(context);
     this.run.close(
@@ -153,6 +169,37 @@ export class Recorder {
   /** @internal */
   now(): number {
     return Number(this.#clock() - this.#start);
+  }
+
+  /** @internal The wall-clock time of a moment of the run, in milliseconds. */
+  timeOf(nanoseconds: number): number {
+    return this.#startedAt + nanoseconds / 1e6;
+  }
+
+  /** @internal */
+  addQuota(use: QuotaUse | undefined): void {
+    this.#quota.push(use);
+  }
+
+  #quotaFraction(): SpanAttributes {
+    const sum = (window: keyof QuotaUse) =>
+      addAmounts(this.#quota.map((use) => use?.[window]));
+    const [five_hours, week, month] = [
+      sum("five_hours"),
+      sum("week"),
+      sum("month"),
+    ];
+    if (!this.#quota.length || !five_hours || !week || !month) return {};
+    return {
+      "estafeta.cost.quota_fraction": {
+        five_hours: five_hours.value,
+        week: week.value,
+        month: month.value,
+      },
+      ...(month.lower_bound && {
+        "estafeta.cost.quota_fraction.lower_bound": true,
+      }),
+    };
   }
 
   /** @internal */
@@ -202,6 +249,7 @@ export class Span {
   readonly #open = new Set<Span>();
   readonly #ended: TraceSpan[] = [];
   #accepted: number | undefined;
+  #pricing: Pricing | undefined;
   #done = false;
 
   /** @internal */
@@ -231,11 +279,16 @@ export class Span {
     return span;
   }
 
-  /** Starts a turn of the session that this session_open span opened. */
-  turn(session: Span): Span {
+  /**
+   * Starts a turn of the session that this session_open span opened. Without
+   * `pricing` its cost is unknown.
+   */
+  turn(session: Span, pricing?: Pricing): Span {
     if (session.name !== "session_open")
       throw new Error("a turn needs the session_open span of its session");
-    return this.child("turn", { "estafeta.session": session.id });
+    const turn = this.child("turn", { "estafeta.session": session.id });
+    turn.#pricing = pricing;
+    return turn;
   }
 
   /** Starts a tool call or a permission request. A kind that ACP does not know is "other". */
@@ -294,6 +347,20 @@ export class Span {
     this.#estimators = estimators;
   }
 
+  /** The cost that the agent reports for this turn. It is kept, and never used as the cost. */
+  reportedCost(value: unknown, currency: unknown): void {
+    if (this.name !== "turn") throw new Error("only a turn has a cost");
+    const attributes = {
+      "estafeta.cost.reported": value,
+      "estafeta.cost.reported.currency": currency,
+    } as SpanAttributes;
+    // it comes from inside the jail
+    if (
+      !check("trace#/$defs/attributes", attributes, { trusted: false }).length
+    )
+      this.set(attributes);
+  }
+
   /** Adds one to a counter of the run, or to the rate limits of a turn. */
   count(counter: Counter): void {
     const owner = counter === "estafeta.rate_limits" ? "turn" : "run";
@@ -337,7 +404,10 @@ export class Span {
     )
       cleanCode = "redacted";
     this.closeChildren();
-    if (this.name === "turn") this.#measureTurn();
+    if (this.name === "turn") {
+      this.#measureTurn();
+      this.#priceTurn();
+    }
     if (this.name === "permission_request")
       this.set({
         // nobody answered it
@@ -399,10 +469,83 @@ export class Span {
     });
   }
 
+  #priceTurn(): void {
+    if (!this.#pricing) return;
+    const { billing, mayOverflow, price, limits } = this.#pricing;
+    const equivalent = price && this.#equivalentCost(price.model);
+    if (price && equivalent)
+      this.set({
+        "estafeta.cost.currency": price.currency,
+        "estafeta.cost.metered_equivalent": equivalent.value,
+        ...(equivalent.lower_bound && {
+          "estafeta.cost.metered_equivalent.lower_bound": true,
+        }),
+      });
+    const metered = billing === "metered" ? equivalent : { value: 0 };
+    if (mayOverflow) this.set({ "estafeta.cost.may_overflow": true });
+    else if (metered)
+      this.set({
+        "estafeta.cost.metered": metered.value,
+        ...(metered.lower_bound && {
+          "estafeta.cost.metered.lower_bound": true,
+        }),
+      });
+    if (billing !== "flat") return;
+    const part = (limit: number): Amount => ({
+      ...(equivalent as Amount),
+      value: (equivalent as Amount).value / limit,
+    });
+    this.#recorder.addQuota(
+      equivalent &&
+        limits && {
+          five_hours: part(limits.five_hours),
+          week: part(limits.week),
+          month: part(limits.month),
+        },
+    );
+  }
+
+  /** What the tokens of this turn cost at the metered price. */
+  #equivalentCost(price: ModelPrice): Amount | undefined {
+    const calls = this.#ended.filter(({ name }) => name === "model_call");
+    const turn = { id: this.id, attributes: this.#attributes };
+    const period = (start: number, end: number) => ({
+      start: this.#recorder.timeOf(start),
+      end: this.#recorder.timeOf(end),
+    });
+    // the calls say more about the size and the time of each request
+    const fromCalls = (["input", "output"] as const).every(
+      (metric) => usageSpans([turn], () => calls, metric)[0] !== turn,
+    );
+    if (fromCalls)
+      return addAmounts(
+        calls.map((call) =>
+          costOf(
+            countsOf([call], () => []),
+            price,
+            {
+              ...period(call.start_ns, call.end_ns),
+              oneRequest: true,
+            },
+          ),
+        ),
+      );
+    return costOf(
+      countsOf([turn], () => calls),
+      price,
+      {
+        ...period(this.#start, this.#recorder.now()),
+        oneRequest: false,
+      },
+    );
+  }
+
   #mustBeOpen(): void {
     if (this.#done) throw new Error(`the ${this.name} span has ended`);
   }
 }
+
+type QuotaUse = Record<keyof QuotaWindows, Amount>;
 
 function must(schema: string, value: unknown, source = "trace"): void {
   const problems = check(schema, value, { trusted: true });

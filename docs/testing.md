@@ -27,6 +27,7 @@ Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and r
 | --- | --- |
 | `pnpm run typecheck` | `tsc` over `src/` and `tests/`, without output |
 | `pnpm run lint` | Biome lint and format check; `pnpm run format` applies the fixes |
+| `node scripts/check/prices.ts` | warns about prices older than 30 days, and fails when an example profile has no price ([pricing.md](pricing.md)) |
 | `pnpm run test` | builds `dist/`, then runs `tests/**/*.test.ts` with `node:test` |
 
 Node runs the TypeScript tests directly by stripping types, so the sources use only erasable syntax (no `enum`, no parameter properties) and relative imports keep the `.ts` extension. Run one file with `node --test tests/cli.test.ts` after `pnpm run build`.

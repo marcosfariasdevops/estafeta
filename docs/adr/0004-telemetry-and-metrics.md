@@ -91,6 +91,10 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 
 The usage endpoint of a flat plan returns an account total. The quota fraction is the difference between the readings before and after the run, and it is `unknown` when another session may have used the plan in between.
 
+A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_had_room` when no plan was at its limit before or after it, and the cost of those turns is then 0. The quota windows are five hours, a week and a month.
+
+Where a detail that changes the price is missing, such as the part of the input that came from the cache, the cheapest price that is possible applies and the cost is a lower bound. [pricing.md](../pricing.md) lists the cases.
+
 The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
 
 **Time** (source: estafeta's monotonic clock, unless noted)
@@ -171,7 +175,7 @@ A fallback or a review may use another profile, so a `round` repeats the fields 
 
 ### Price table
 
-Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. The telemetry milestone defines the format (#23).
+Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. The format is in [pricing.md](../pricing.md).
 
 ## What the spikes must record
 

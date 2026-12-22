@@ -1,0 +1,4 @@
+<html><body><table><thead><tr><th>Plan</th><th>Price</th><th>Included usage</th></tr></thead><tbody><tr><td><strong>Go</strong></td><td><strong>$10/month</strong></td><td>Lower-cost access to the models below</td></tr><tr><td><strong>Go Plus</strong></td><td><strong>$40/month</strong></td><td>Higher usage limits across the models below</td></tr><tr><td><strong>Go Teams</strong></td><td><strong>$20/member/month</strong></td><td>Every member gets their own limits, $5/month higher than Go on every model</td></tr></tbody></table><ul><li>The <strong>5-hour limit</strong> is 20% of your monthly allowance. The window starts when you first use your allowance and lasts five hours.</li>
+<li>The <strong>weekly limit</strong> is 50% of your monthly allowance. It resets on Monday at 00:00 UTC.</li>
+<li>Your <strong>monthly allowance</strong> resets every month of your billing cycle.</li>
+</ul></body></html>

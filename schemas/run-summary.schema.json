@@ -232,6 +232,97 @@
       "description": "Rounds that ended.",
       "type": "integer",
       "minimum": 0
+    },
+    "cost": {
+      "title": "CostTotals",
+      "description": "Absent when no turn ran. null is unknown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metered",
+        "metered_equivalent",
+        "reported",
+        "quota_fraction"
+      ],
+      "properties": {
+        "currency": {
+          "description": "Of the computed costs.",
+          "$ref": "common.schema.json#/$defs/currency"
+        },
+        "metered": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metered_equivalent": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/amount"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reported": {
+          "description": "What the agent says.",
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["value", "currency"],
+              "properties": {
+                "value": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "currency": {
+                  "$ref": "common.schema.json#/$defs/currency"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quota_fraction": {
+          "description": "Part of the limits of a flat plan, per window.",
+          "oneOf": [
+            {
+              "$ref": "common.schema.json#/$defs/quotaWindows"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quota_fraction_is_lower_bound": {
+          "const": true
+        }
+      }
+    }
+  },
+  "$defs": {
+    "amount": {
+      "title": "Amount",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "type": "number",
+          "minimum": 0
+        },
+        "lower_bound": {
+          "const": true
+        }
+      }
     }
   }
 }

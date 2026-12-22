@@ -5,4 +5,5 @@ cd "$(git rev-parse --show-toplevel)"
 pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm run lint
+node scripts/check/prices.ts
 pnpm run test

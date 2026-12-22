@@ -137,7 +137,7 @@ Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/stat
 - A token count always has its source next to it, and an unknown one has no number.
 - Known secrets are replaced by the word `redacted`, also inside names. Fields with a fixed set of values stay as they are. There is no field for prompts, model text, tool titles or error messages. The header holds the brief only when the run opts in.
 
-`src/telemetry/` has the recorder that writes these lines, the reader, and `summarize`, which builds the run summary ([`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json)) from them. A summary can therefore be built again from its trace. A time that nobody knows is `null` there. In the summary of an interrupted run, all times and tokens are unknown. So are the retries, fallbacks, timeouts and observations, which only the `run` span holds, and the review outcome is absent. Rounds, tools, rate limits and exit codes count what was seen.
+`src/telemetry/` has the recorder that writes these lines, the reader, and `summarize`, which builds the run summary ([`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json)) from them. A summary can therefore be built again from its trace. A time or a cost that nobody knows is `null` there. The costs come from the price table ([pricing.md](pricing.md)). In the summary of an interrupted run, all times and tokens are unknown. So are the retries, fallbacks, timeouts and observations, which only the `run` span holds, and the review outcome is absent. Rounds, tools, rate limits and exit codes count what was seen.
 
 ## Glossary
 

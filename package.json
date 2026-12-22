@@ -15,6 +15,7 @@
   "files": [
     "bin",
     "dist",
+    "pricing/prices.toml",
     "schemas"
   ],
   "os": [

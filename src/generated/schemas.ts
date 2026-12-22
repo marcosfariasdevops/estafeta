@@ -196,6 +196,7 @@ export interface Schemas {
   "config.schema.json": Config;
   "contract-implement.schema.json": ImplementContract;
   "contract-locate.schema.json": LocateContract;
+  "prices.schema.json": Prices;
   "result-implement.schema.json": ImplementResult;
   "result-locate.schema.json": LocateResult;
   "run-summary.schema.json": RunSummary;
@@ -669,6 +670,99 @@ export interface LocateContract {
   max_results?: number;
 }
 /**
+ * The price table, pricing/prices.toml. Prices are per million tokens.
+ */
+export interface Prices {
+  /**
+   * twelve hexadecimal digits, made from the prices
+   */
+  version: string;
+  /**
+   * The names that `pricing` of a backend can have.
+   */
+  backends: {
+    [k: string]: PriceList;
+  };
+}
+export interface PriceList {
+  source: string;
+  /**
+   * a date, as in 2026-12-31
+   */
+  checked_at: string;
+  /**
+   * a currency code in capitals, such as USD
+   */
+  currency: string;
+  /**
+   * Price of each flat plan per month.
+   */
+  plans?: {
+    [k: string]: number;
+  };
+  windows?: QuotaWindows;
+  models: {
+    [k: string]: ModelPrice;
+  };
+}
+/**
+ * The part of the monthly limit that each quota window allows.
+ */
+export interface QuotaWindows {
+  five_hours: number;
+  week: number;
+  month: number;
+}
+export interface ModelPrice {
+  input: number;
+  output: number;
+  cache_read?: number;
+  cache_write?: number;
+  /**
+   * Prices of a request whose input is larger than `context` tokens, smallest first.
+   *
+   * @minItems 1
+   */
+  above?: PriceAbove[];
+  peak?: PeakPrice;
+  /**
+   * Use that each plan includes per month, at these prices.
+   */
+  monthly_limit?: {
+    [k: string]: number;
+  };
+}
+export interface PriceAbove {
+  context: number;
+  input: number;
+  output: number;
+  cache_read?: number;
+  cache_write?: number;
+}
+/**
+ * Hours in UTC when every price is multiplied.
+ */
+export interface PeakPrice {
+  /**
+   * @minItems 1
+   */
+  days: ("sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat")[];
+  /**
+   * @minItems 1
+   */
+  hours: {
+    /**
+     * a time in UTC, as in 09:30
+     */
+    from: string;
+    /**
+     * a time in UTC, as in 09:30
+     */
+    to: string;
+  }[];
+  factor: number;
+}
+/**
  * Why the run did not succeed.
  */
 export interface RunError {
@@ -837,6 +931,7 @@ export interface RunSummary {
    * Rounds that ended.
    */
   rounds: number;
+  cost?: CostTotals;
 }
 /**
  * What is needed to group runs (ADR 0004). The header holds what is known at the start; a span repeats what differs.
@@ -998,6 +1093,41 @@ export interface Reliability {
    * One per jail.
    */
   exit_codes: number[];
+}
+/**
+ * Absent when no turn ran. null is unknown.
+ */
+export interface CostTotals {
+  /**
+   * a currency code in capitals, such as USD
+   */
+  currency?: string;
+  metered: Amount | null;
+  metered_equivalent: Amount | null;
+  /**
+   * What the agent says.
+   */
+  reported: {
+    value: number;
+    /**
+     * a currency code in capitals, such as USD
+     */
+    currency: string;
+  } | null;
+  /**
+   * Part of the limits of a flat plan, per window.
+   */
+  quota_fraction: QuotaWindows1 | null;
+  quota_fraction_is_lower_bound?: true;
+}
+export interface Amount {
+  value: number;
+  lower_bound?: true;
+}
+export interface QuotaWindows1 {
+  five_hours: number;
+  week: number;
+  month: number;
 }
 export interface TraceHeader {
   type: "header";
@@ -1262,6 +1392,32 @@ export interface SpanAttributes {
   "estafeta.run.status"?: RunStatus;
   "estafeta.run.review_outcome"?: ReviewOutcome;
   "estafeta.run.observations"?: number;
+  /**
+   * a currency code in capitals, such as USD
+   */
+  "estafeta.cost.currency"?: string;
+  "estafeta.cost.metered"?: number;
+  "estafeta.cost.metered.lower_bound"?: true;
+  "estafeta.cost.metered_equivalent"?: number;
+  "estafeta.cost.metered_equivalent.lower_bound"?: true;
+  /**
+   * On a turn of a flat plan that may charge after its limit. The metered cost is then 0 only if the plan had room.
+   */
+  "estafeta.cost.may_overflow"?: true;
+  /**
+   * On the run: no plan was at its limit before or after it.
+   */
+  "estafeta.cost.plan_had_room"?: true;
+  /**
+   * What the agent says. Never used as the cost.
+   */
+  "estafeta.cost.reported"?: number;
+  /**
+   * a currency code in capitals, such as USD
+   */
+  "estafeta.cost.reported.currency"?: string;
+  "estafeta.cost.quota_fraction"?: QuotaWindows1;
+  "estafeta.cost.quota_fraction.lower_bound"?: true;
 }
 export interface TraceEvent {
   type: "event";
