@@ -28,22 +28,27 @@ export async function estimateUsage(
   { harness, model }: { harness: Harness; model: string },
   text: TurnText,
 ): Promise<void> {
-  const input = span.tokens("input");
-  const output = span.tokens("output");
-  const reasoning = span.tokens("reasoning");
   const { prompt, answer, thoughts = "", toolInputs, toolOutputs } = text;
   // without a thought, nobody knows whether the model had none
   const showsReasoning =
     Boolean(thoughts) &&
     Boolean(harnesses[harness].streamsReasoning?.test(model));
-  const wanted = {
-    input: input.value === undefined,
-    output: output.value === undefined,
-    reasoning: reasoning.value === undefined && showsReasoning,
+  const read = () => {
+    const input = span.tokens("input");
+    const output = span.tokens("output");
+    const reasoning = span.tokens("reasoning");
+    const wanted = {
+      input: input.value === undefined,
+      output: output.value === undefined,
+      reasoning: reasoning.value === undefined && showsReasoning,
+    };
+    return { input, output, reasoning, wanted };
   };
-  if (!wanted.input && !wanted.output && !wanted.reasoning) return;
+  if (!Object.values(read().wanted).includes(true)) return;
 
   const estimator = await estimatorFor(model);
+  // a count can have arrived during the wait
+  const { input, output, reasoning, wanted } = read();
   const count = (first: string, others: string[] = []) => {
     const { text, cut } = join(first, others);
     return { value: estimator.count(text), cut };
@@ -79,6 +84,9 @@ export async function estimateUsage(
       // output includes reasoning
       value: Math.min(thought.value, output.value ?? thought.value),
       source: "estimated",
+      lowerBound:
+        thought.lowerBound ||
+        (output.lower_bound === true && thought.value > (output.value ?? 0)),
     };
   if (wanted.output) {
     const visible = count(answer, toolInputs);

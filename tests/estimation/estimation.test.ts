@@ -273,6 +273,8 @@ test("without a thought, or for a model not measured, reasoning is unknown", asy
   for (const [harness, model, seen] of [
     ["opencode", flash, ""],
     ["opencode", haiku, thoughts],
+    ["opencode", "opencode-go/deepseek-v4-pro", thoughts],
+    ["codex", flash, thoughts],
     ["claude", flash, thoughts],
     ["antigravity", flash, thoughts],
     ["deepseek-harness", flash, thoughts],
@@ -369,4 +371,58 @@ test("many different words do not make the next count slow", async () => {
   count("a's ".repeat(maxCounted / 4));
   // about 0.2 s, and 3 s with a full cache
   assert.ok(performance.now() - start < 1500);
+});
+
+test("a count that arrives while the tokenizer loads is not hidden", async () => {
+  const recorder = new Recorder({
+    runId: `estimate-${++runs}`,
+    context: {
+      "estafeta.contract.id": "x",
+      "estafeta.contract.kind": "locate",
+      "estafeta.profile": "p",
+      "gen_ai.agent.name": "codex",
+      "estafeta.backend": "b",
+      "estafeta.billing": "metered",
+      "gen_ai.request.model": "gpt-5.6-luna",
+      "estafeta.version.estafeta": "0.0.0",
+    },
+    directory,
+  });
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session);
+  const call = turn.child("model_call");
+  const silent = turn.child("model_call");
+  const waiting = estimateUsage(
+    turn,
+    { harness: "codex", model: "gpt-5.6-luna" },
+    text,
+  );
+  call.usage({ input: reported(6000), output: reported(900) });
+  await waiting;
+  call.end();
+  // stopped before it reported, so the summary uses the count of the turn
+  silent.end("cancelled");
+  turn.end();
+  const { usage } = recorder.finish({ status: "succeeded" });
+  assert.equal(usage?.input.value, 6000);
+  assert.equal(usage.output.value, 900);
+});
+
+test("a sum of only some calls and a limit from a partial count are marked", async () => {
+  const flash = "opencode-go/deepseek-v4.1-flash";
+  const all = { ...text, thoughts: "Where could they be?" };
+  const turn = (counts: Counts, calls: Counts[] = []) =>
+    run(counts, all, "opencode", flash, calls);
+  const output = await turn({}, [{ output: reported(900) }, {}]);
+  assert.equal(output.usage?.output.value, 900);
+  assert.equal(output.usage.output.lower_bound, true);
+  const reasoning = await turn({}, [{ reasoning: reported(900) }, {}]);
+  assert.equal(reasoning.usage?.reasoning?.value, 900);
+  assert.equal(reasoning.usage.reasoning.lower_bound, true);
+  const limited = await turn({ output: { ...reported(2), lowerBound: true } });
+  assert.equal(limited.usage?.reasoning?.value, 2);
+  assert.equal(limited.usage.reasoning.lower_bound, true);
+  const toolInputs = ["b".repeat(maxCounted)];
+  const cut = await run({}, { ...all, toolInputs }, "opencode", flash);
+  assert.equal(cut.usage?.output.lower_bound, true);
 });
