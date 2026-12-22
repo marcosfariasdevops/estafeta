@@ -6,14 +6,15 @@ import type {
   TraceRecord,
   TraceSpan,
 } from "../generated/schemas.ts";
-import { type Metric, metrics, totalTokens } from "./usage.ts";
+import { type Metric, metrics, totalTokens, usageSpans } from "./usage.ts";
 
 const second = 1e9;
 
 /**
  * Totals of one run from the lines of its trace. Without its run span the run
- * was interrupted: what it did after the last line is not known, so the tokens
- * and the times are unknown, and the counters hold what was seen.
+ * was interrupted: what it did after the last line is not known, so the tokens,
+ * the times and the counters of the run are unknown. The other counts hold what
+ * was seen.
  */
 export function summarize(records: TraceRecord[]): RunSummary {
   const header = records.find((record) => record.type === "header");
@@ -23,6 +24,10 @@ export function summarize(records: TraceRecord[]): RunSummary {
   const run = named("run")[0];
   const turns = named("turn");
   const attributes = run?.attributes ?? {};
+  const calls = ({ id }: { id: string }) =>
+    named("model_call").filter(({ parent_id }) => parent_id === id);
+  /** Written with the run span only. */
+  const counted = (key: CounterOfRun) => (run ? (attributes[key] ?? 0) : null);
 
   const ifEnded = (value: number | undefined) =>
     run === undefined || value === undefined ? null : value;
@@ -39,10 +44,11 @@ export function summarize(records: TraceRecord[]): RunSummary {
       ),
     );
   };
-  const model = sumOfTurns("estafeta.time.model");
+  // without a turn there was no model to wait for
+  const model = turns.length ? sumOfTurns("estafeta.time.model") : null;
   const usage = Object.fromEntries(
     (Object.keys(metrics) as Metric[]).map((metric) => {
-      const count = totalTokens(turns, metric);
+      const count = totalTokens(usageSpans(turns, calls, metric), metric);
       if (run || count.sources.includes("unknown")) return [metric, count];
       return [metric, { sources: [...count.sources, "unknown"] }];
     }),
@@ -57,8 +63,11 @@ export function summarize(records: TraceRecord[]): RunSummary {
     started_at: header.started_at,
     status: attributes["estafeta.run.status"] ?? "interrupted",
     ...(run?.error_code !== undefined && { error_code: run.error_code }),
-    review_outcome: attributes["estafeta.run.review_outcome"] ?? "not_run",
-    observations: attributes["estafeta.run.observations"] ?? 0,
+    ...(run && {
+      review_outcome: attributes["estafeta.run.review_outcome"] ?? "not_run",
+    }),
+    observations: counted("estafeta.run.observations"),
+    rounds: named("round").length,
     context: { ...header.context, ...run?.context } as RunContext,
     ...((turns.length > 0 || !run) && { usage }),
     seconds: {
@@ -67,7 +76,9 @@ export function summarize(records: TraceRecord[]): RunSummary {
       jail_start: total("jail_start"),
       adapter_start: total("adapter_start"),
       session_open: total("session_open"),
-      to_first_token: sumOfTurns("estafeta.time.to_first_token"),
+      to_first_token: turns.length
+        ? sumOfTurns("estafeta.time.to_first_token")
+        : null,
       model,
       tool: sumOfTurns("estafeta.time.tool"),
       permission_wait: sumOfTurns("estafeta.time.permission_wait"),
@@ -81,20 +92,27 @@ export function summarize(records: TraceRecord[]): RunSummary {
       0,
     ),
     reliability: {
-      retries: attributes["estafeta.retries"] ?? 0,
+      retries: counted("estafeta.retries"),
       rate_limits: turns.reduce(
         (sum, turn) => sum + (turn.attributes["estafeta.rate_limits"] ?? 0),
         0,
       ),
-      fallbacks: attributes["estafeta.fallbacks"] ?? 0,
-      fallbacks_refused: attributes["estafeta.fallbacks_refused"] ?? 0,
-      timeouts: attributes["estafeta.timeouts"] ?? 0,
+      fallbacks: counted("estafeta.fallbacks"),
+      fallbacks_refused: counted("estafeta.fallbacks_refused"),
+      timeouts: counted("estafeta.timeouts"),
       exit_codes: records
         .filter((record) => record.type === "event")
         .map((event) => event.attributes["estafeta.exit_code"]),
     },
   };
 }
+
+type CounterOfRun =
+  | "estafeta.run.observations"
+  | "estafeta.retries"
+  | "estafeta.fallbacks"
+  | "estafeta.fallbacks_refused"
+  | "estafeta.timeouts";
 
 type TimeOfTurn =
   | "estafeta.time.to_first_token"

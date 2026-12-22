@@ -307,19 +307,21 @@
         "estafeta.backend": {
           "$ref": "#/$defs/profileName"
         },
-        "estafeta.provider": {
-          "$ref": "#/$defs/profileName"
-        },
         "estafeta.billing": {
           "type": "string",
           "enum": ["free", "flat", "metered"]
+        },
+        "gen_ai.provider.name": {
+          "description": "Who receives the code.",
+          "$ref": "#/$defs/profileName"
         },
         "gen_ai.request.model": {
           "$ref": "#/$defs/label"
         },
         "gen_ai.response.model": {
-          "description": "The model that answered, when the adapter says it.",
-          "$ref": "#/$defs/label"
+          "description": "The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$"
         },
         "gen_ai.request.reasoning.level": {
           "$ref": "#/$defs/label"
@@ -366,7 +368,8 @@
                 "enum": ["available", "active"]
               },
               "delivery": {
-                "$ref": "#/$defs/label"
+                "type": "string",
+                "enum": ["native", "inline"]
               }
             }
           }

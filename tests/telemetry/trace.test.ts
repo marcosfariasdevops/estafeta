@@ -200,9 +200,23 @@ test("a number without a source is refused", () => {
     () => turn.usage({ input: { value: 5, source: "estimated" } }),
     /name and version of its estimator/,
   );
-  turn.set({ "gen_ai.usage.input_tokens": 5 });
-  refused(() => turn.end(), /input_tokens\.source: is required/);
-  assert.equal(readTrace(recorder.file).length, 2);
+  refused(
+    () => turn.set({ "gen_ai.usage.input_tokens": 5 }),
+    /input_tokens\.source: is required/,
+  );
+  refused(
+    () =>
+      turn.set({
+        "gen_ai.usage.input_tokens": 5,
+        "estafeta.usage.input_tokens.source": "estimated",
+      }),
+    /estimator: is required/,
+  );
+  // what was refused changed nothing
+  turn.end();
+  assert.deepEqual(recorder.finish({ status: "succeeded" }).usage?.input, {
+    sources: ["unknown"],
+  });
 });
 
 test("the strongest source stays, and an estimate is a lower bound", () => {
@@ -246,21 +260,28 @@ test("a rate from a lower bound carries the mark", () => {
   const summary = recorder.finish({ status: "succeeded" });
   assert.equal(summary.output_tokens_per_second, 5);
   assert.equal(summary.output_rate_is_lower_bound, true);
+  assert.match(
+    readFileSync(recorder.file, "utf8"),
+    /per_second":5,"estafeta\.output_tokens_per_second\.lower_bound":true/,
+  );
 });
 
 test("a secret never reaches the file", () => {
   const { recorder, turn } = inTurn({
-    secrets: ["", "hunter2", "hunter2-long"],
+    // "flat" and "daily" are also words that estafeta writes itself
+    secrets: ["", "hunter2", "hunter2-long", "flat", "daily"],
     context: { ...context, "gen_ai.request.model": "m hunter2" },
     brief: "use hunter2-long",
   });
-  turn.describe({ "gen_ai.response.model": "hunter2-long/x" });
-  turn.end();
+  turn.answeredBy("hunter2-long/x");
+  turn.usage({ output: { value: 5, source: "estimated" } }, "hunter2 1.0");
+  turn.end("error", "hunter2_failed");
   const summary = recorder.finish({ status: "succeeded" });
   const text = readFileSync(recorder.file, "utf8");
   assert.doesNotMatch(text + JSON.stringify(summary), /hunter2|-long/);
-  assert.match(text, /"use \[redacted\]"/);
-  assert.match(text, /"\[redacted\]\/x"/);
+  assert.match(text, /"use redacted"/);
+  assert.equal(readTrace(recorder.file).length, 5);
+  assert.match(text, /"redacted\/x"/);
 });
 
 test("a run that crashed leaves a trace that can be read", () => {
@@ -277,6 +298,17 @@ test("a run that crashed leaves a trace that can be read", () => {
   assert.equal(summary.seconds.tool, null);
   assert.deepEqual(summary.usage?.input, { sources: ["reported", "unknown"] });
   assert.equal(summary.tools.read?.calls, 1);
+  // these are written with the run span, which is missing
+  assert.equal(summary.observations, null);
+  assert.equal(summary.review_outcome, undefined);
+  assert.deepEqual(summary.reliability, {
+    retries: null,
+    rate_limits: 0,
+    fallbacks: null,
+    fallbacks_refused: null,
+    timeouts: null,
+    exit_codes: [],
+  });
 
   const early = start();
   const { usage } = summarize(readTrace(early.file));
@@ -311,12 +343,16 @@ test("a run that was refused has no turn and no tokens", () => {
   assert.deepEqual(check("run-summary", summary, { trusted: true }), []);
   assert.equal(summary.usage, undefined);
   assert.equal(summary.seconds.session, 0);
+  assert.equal(summary.seconds.model, null);
+  assert.equal(summary.seconds.to_first_token, null);
 });
 
 test("a span in the wrong place is refused", () => {
   const { recorder, round, turn } = inTurn();
   assert.throws(() => recorder.run.child("turn"), /cannot be in a run/);
   assert.throws(() => round.turn(turn), /needs the session_open/);
+  assert.throws(() => round.child("turn"), /needs its session/);
+  assert.throws(() => recorder.jailExit(turn, 0), /needs the jail_start/);
   assert.throws(() => round.usage({}), /has no usage/);
   assert.throws(() => round.count("estafeta.retries"), /on the run span/);
 });
@@ -325,7 +361,10 @@ test("the file is private, and no run writes over another or elsewhere", () => {
   const recorder = start({ runId: "once" });
   assert.equal(statSync(recorder.file).mode & 0o777, 0o600);
   assert.throws(() => start({ runId: "once" }), /EEXIST/);
-  refused(() => start({ runId: "../x" }), /run id/);
+  refused(() => start({ runId: "../x" }), /must be lower-case/);
+  const bad = { ...context, "gen_ai.request.model": "a\nb" };
+  refused(() => start({ runId: "again", context: bad }), /request\.model/);
+  start({ runId: "again" });
 });
 
 test("a broken trace is refused with its line", () => {
@@ -345,7 +384,7 @@ test("a broken trace is refused with its line", () => {
   );
   const span = {
     type: "span",
-    trace_id: "x",
+    trace_id: JSON.parse(header).trace_id,
     id: "1",
     name: "run",
     start_ns: 5,
@@ -358,4 +397,119 @@ test("a broken trace is refused with its line", () => {
     read(header, JSON.stringify({ ...span, end_ns: 6, title: "x" })),
     /line 2: title: unknown field/,
   );
+  const run = { ...span, end_ns: 6 };
+  refused(
+    read(header, JSON.stringify({ ...run, trace_id: "x" })),
+    /line 2: trace_id/,
+  );
+  refused(
+    read(header, JSON.stringify(run), JSON.stringify(run)),
+    /line 3: comes after the run/,
+  );
+  refused(
+    read(header, JSON.stringify({ ...run, name: "round" })),
+    /line 2: parent_id: is required/,
+  );
+});
+
+test("spans that overlap count once, and each session counts", () => {
+  const { recorder, round, turn } = inTurn();
+  const first = turn.tool("tool_call", "read");
+  wait(1);
+  const second = turn.tool("tool_call", "read");
+  const inner = turn.tool("tool_call", "search");
+  wait(1);
+  inner.end();
+  first.end();
+  wait(2);
+  second.end();
+  wait(5);
+  const third = turn.tool("tool_call", "read");
+  wait(1);
+  third.end();
+  turn.end();
+  round.end();
+  wait(100);
+  const review = recorder.run.child("round");
+  const session = review.child("session_open");
+  wait(1);
+  session.end();
+  const last = review.turn(session);
+  wait(2);
+  last.end();
+  const summary = recorder.finish({ status: "succeeded" });
+  assert.equal(summary.seconds.tool, 5);
+  assert.equal(summary.tools.read?.seconds, 6);
+  assert.equal(summary.seconds.session, 11 + 3);
+  assert.equal(summary.seconds.session_open, 2);
+  assert.equal(summary.rounds, 2);
+});
+
+test("the last count of a source replaces the one before it", () => {
+  const { recorder, turn } = inTurn();
+  turn.usage({ input: known(1), output: known(3), reasoning: known(2) });
+  turn.usage({ input: known(9), output: known(-1) });
+  turn.usage({ reasoning: { value: "x", source: "backend" } });
+  turn.end();
+  const { usage } = recorder.finish({ status: "succeeded" });
+  assert.equal(usage?.input.value, 9);
+  assert.deepEqual(usage?.output, { sources: ["unknown"] });
+  assert.equal(usage?.reasoning?.value, 2);
+});
+
+test("each estimator that was used is named", () => {
+  const { recorder, turn } = inTurn();
+  const estimate = { value: 5, source: "estimated" as const };
+  turn.usage({ output: known(7) });
+  turn.usage({ input: estimate }, "a 1");
+  turn.usage({ output: estimate }, "b 2");
+  turn.usage({ reasoning: estimate }, "c 3");
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  assert.match(readFileSync(recorder.file, "utf8"), /estimator":"a 1, c 3"/);
+});
+
+test("model calls stand in for a turn without numbers", () => {
+  const { recorder, turn } = inTurn();
+  for (const value of [10, 30]) {
+    const call = turn.child("model_call");
+    wait(2);
+    call.usage({ output: known(value) });
+    call.end();
+  }
+  turn.usage({ input: known(4) });
+  turn.end();
+  const summary = recorder.finish({ status: "succeeded" });
+  assert.deepEqual(summary.usage?.output, { value: 40, sources: ["reported"] });
+  assert.equal(summary.usage?.input.value, 4);
+  assert.equal(summary.output_tokens_per_second, 10);
+});
+
+test("a value from the jail cannot break the run", () => {
+  const { recorder, turn } = inTurn();
+  turn.answeredBy("m-1");
+  turn.answeredBy("a sentence\nof the model");
+  refused(
+    () => turn.describe({ "gen_ai.response.model": "a sentence" }),
+    /response\.model/,
+  );
+  turn.promptAccepted();
+  turn.tool("permission_request", "edit").end();
+  turn.end();
+  turn.outputArrived();
+  recorder.finish({ status: "succeeded" });
+  const text = readFileSync(recorder.file, "utf8");
+  assert.match(text, /"gen_ai\.response\.model":"m-1"/);
+  assert.match(text, /"estafeta\.permission\.outcome":"cancelled"/);
+  assert.doesNotMatch(text, /sentence/);
+});
+
+test("nothing is written after the run has finished", () => {
+  const recorder = start();
+  const jail = recorder.run.child("jail_start");
+  jail.end();
+  recorder.finish({ status: "succeeded" });
+  const other = start();
+  assert.throws(() => recorder.jailExit(jail, 1), /has finished/);
+  assert.equal(readTrace(other.file).length, 1);
 });

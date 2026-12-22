@@ -166,6 +166,10 @@ export type Observations = Observation[];
  */
 export type ReviewOutcome = "approve" | "changes" | "unclear" | "skipped" | "not_run";
 /**
+ * How the review ended. "skipped": the contract asked for none. "not_run": the run ended before it.
+ */
+export type ReviewOutcome1 = "approve" | "changes" | "unclear" | "skipped" | "not_run";
+/**
  * One line of a trace: the header first, then each span when it ends, so the run comes last (ADR 0004).
  */
 export type TraceRecord = TraceHeader | TraceSpan | TraceEvent;
@@ -790,7 +794,7 @@ export interface Location {
   why: string;
 }
 /**
- * Totals of one run, built from its trace (ADR 0004).
+ * Totals of one run, built from its trace (ADR 0004). An interrupted run has null where only the end of the run could tell; other counts hold what was seen.
  */
 export interface RunSummary {
   /**
@@ -808,11 +812,11 @@ export interface RunSummary {
   started_at: string;
   status: RunStatus;
   error_code?: string;
-  review_outcome: ReviewOutcome;
+  review_outcome?: ReviewOutcome1;
   /**
    * How many the agent sent.
    */
-  observations: number;
+  observations: number | null;
   context: RunContext;
   usage?: Usage1;
   seconds: RunSeconds;
@@ -829,6 +833,10 @@ export interface RunSummary {
   };
   permission_denials: number;
   reliability: Reliability;
+  /**
+   * Rounds that ended.
+   */
+  rounds: number;
 }
 /**
  * What is needed to group runs (ADR 0004). The header holds what is known at the start; a span repeats what differs.
@@ -867,17 +875,17 @@ export interface RunContext {
    * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
   "estafeta.backend": string;
+  "estafeta.billing": "free" | "flat" | "metered";
   /**
    * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
-  "estafeta.provider"?: string;
-  "estafeta.billing": "free" | "flat" | "metered";
+  "gen_ai.provider.name"?: string;
   /**
    * a short text on one line
    */
   "gen_ai.request.model": string;
   /**
-   * a short text on one line
+   * The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.
    */
   "gen_ai.response.model"?: string;
   /**
@@ -924,10 +932,7 @@ export interface SkillUse {
   name: string;
   sha256: string;
   mode: "available" | "active";
-  /**
-   * a short text on one line
-   */
-  delivery: string;
+  delivery: "native" | "inline";
 }
 /**
  * Tokens of the whole run.
@@ -984,11 +989,11 @@ export interface ToolTotals {
   seconds: number;
 }
 export interface Reliability {
-  retries: number;
+  retries: number | null;
   rate_limits: number;
-  fallbacks: number;
-  fallbacks_refused: number;
-  timeouts: number;
+  fallbacks: number | null;
+  fallbacks_refused: number | null;
+  timeouts: number | null;
   /**
    * One per jail.
    */
@@ -1051,17 +1056,17 @@ export interface RunContext1 {
    * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
   "estafeta.backend": string;
+  "estafeta.billing": "free" | "flat" | "metered";
   /**
    * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
-  "estafeta.provider"?: string;
-  "estafeta.billing": "free" | "flat" | "metered";
+  "gen_ai.provider.name"?: string;
   /**
    * a short text on one line
    */
   "gen_ai.request.model": string;
   /**
-   * a short text on one line
+   * The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.
    */
   "gen_ai.response.model"?: string;
   /**
@@ -1166,17 +1171,17 @@ export interface RunContext2 {
    * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
   "estafeta.backend"?: string;
+  "estafeta.billing"?: "free" | "flat" | "metered";
   /**
    * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
    */
-  "estafeta.provider"?: string;
-  "estafeta.billing"?: "free" | "flat" | "metered";
+  "gen_ai.provider.name"?: string;
   /**
    * a short text on one line
    */
   "gen_ai.request.model"?: string;
   /**
-   * a short text on one line
+   * The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.
    */
   "gen_ai.response.model"?: string;
   /**

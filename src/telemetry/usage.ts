@@ -1,4 +1,8 @@
-import type { SpanAttributes, TokenCount } from "../generated/schemas.ts";
+import type {
+  SpanAttributes,
+  TokenCount,
+  TraceSpan,
+} from "../generated/schemas.ts";
 import { InputError } from "../validation.ts";
 
 /** The token metrics of ADR 0004, with the names they have in a span. */
@@ -24,49 +28,80 @@ export interface Count {
 export type Counts = Partial<Record<Metric, Count>>;
 
 /**
- * Adds counts to the attributes of a span. A malformed number becomes unknown; a
- * count without a source is a mistake of the caller and throws an InputError.
+ * Returns the attributes with these counts. The strongest source of each count
+ * stays, and the latest one of the same source. A malformed number becomes
+ * unknown; a count without a source is a mistake of the caller and throws.
  */
 export function addUsage(
-  attributes: SpanAttributes,
+  before: SpanAttributes,
   counts: Counts,
   estimator?: string,
-): void {
+): SpanAttributes {
+  const attributes = { ...before };
   for (const [metric, count] of Object.entries(counts) as [Metric, Count][]) {
     const refuse = (message: string) =>
       new InputError("usage", [{ key: metric, message }]);
     const rank = sources.indexOf(count.source);
     if (rank < 0) throw refuse(`needs a source: ${sources.join(", ")}`);
-    const { value } = count;
-    const valid = Number.isSafeInteger(value) && (value as number) >= 0;
-    const source = valid ? count.source : "unknown";
-    if (source === "estimated" && !estimator)
+    if (count.source === "estimated" && !estimator)
       throw refuse("needs the name and version of its estimator");
 
     const name = metrics[metric];
-    const known = attributes[`estafeta.usage.${name}.source`] ?? "unknown";
-    if (sources.indexOf(source) < sources.indexOf(known)) continue;
-    attributes[`estafeta.usage.${name}.source`] = source;
+    const known = attributes[`estafeta.usage.${name}.source`];
+    const knownRank = known ? sources.indexOf(known) : -1;
+    const { value } = count;
+    const valid =
+      rank > 0 && Number.isSafeInteger(value) && (value as number) >= 0;
+    // a malformed number says nothing against one from another source
+    if (rank < knownRank || (!valid && knownRank > 0 && rank !== knownRank))
+      continue;
     delete attributes[`gen_ai.usage.${name}`];
     delete attributes[`estafeta.usage.${name}.lower_bound`];
-    if (source === "unknown") continue;
+    attributes[`estafeta.usage.${name}.source`] = valid
+      ? count.source
+      : "unknown";
+    if (!valid) continue;
     attributes[`gen_ai.usage.${name}`] = value as number;
+    const estimated = count.source === "estimated";
     // the harness adds a system prompt and tools that no estimate can see
-    if (count.lowerBound || (source === "estimated" && metric === "input"))
+    if (count.lowerBound || (estimated && metric === "input"))
       attributes[`estafeta.usage.${name}.lower_bound`] = true;
+    if (!estimated || !estimator) continue;
+    // one name serves the whole span, so it lists each estimator once
+    const names = attributes["estafeta.usage.estimator"]?.split(", ") ?? [];
+    attributes["estafeta.usage.estimator"] = [
+      ...new Set([...names, estimator]),
+    ].join(", ");
   }
-  const estimated = Object.values(metrics).some(
-    (name) => attributes[`estafeta.usage.${name}.source`] === "estimated",
-  );
-  if (!estimated) delete attributes["estafeta.usage.estimator"];
-  else if (estimator) attributes["estafeta.usage.estimator"] = estimator;
+  if (
+    !Object.values(metrics).some(
+      (name) => attributes[`estafeta.usage.${name}.source`] === "estimated",
+    )
+  )
+    delete attributes["estafeta.usage.estimator"];
+  return attributes;
 }
 
-/** The sum of one metric over spans. It is known only when each part is. */
-export function totalTokens(
-  spans: { attributes: SpanAttributes }[],
+/**
+ * The spans that hold a metric of these turns: the turn, or its model calls
+ * when only they have a number.
+ */
+export function usageSpans(
+  turns: UsageSpan[],
+  calls: (turn: UsageSpan) => UsageSpan[],
   metric: Metric,
-): TokenCount {
+): UsageSpan[] {
+  return turns.flatMap((turn) => {
+    if (turn.attributes[`gen_ai.usage.${metrics[metric]}`] !== undefined)
+      return [turn];
+    const parts = calls(turn);
+    return parts.length ? parts : [turn];
+  });
+}
+export type UsageSpan = Pick<TraceSpan, "id" | "attributes">;
+
+/** The sum of one metric over spans. It is known only when each part is. */
+export function totalTokens(spans: UsageSpan[], metric: Metric): TokenCount {
   const name = metrics[metric];
   const parts = spans.map(({ attributes }) => ({
     value: attributes[`gen_ai.usage.${name}`],

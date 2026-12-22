@@ -20,7 +20,7 @@ import {
   traceName,
   unionSeconds,
 } from "./summary.ts";
-import { addUsage, type Counts } from "./usage.ts";
+import { addUsage, type Counts, totalTokens, usageSpans } from "./usage.ts";
 
 /** Where each span may be (ADR 0004). */
 const parents: Record<SpanName, SpanName[]> = {
@@ -77,20 +77,18 @@ export class Recorder {
   readonly #fd: number;
   readonly #records: TraceRecord[] = [];
   #spans = 0;
+  #finished = false;
 
   constructor(options: Options) {
     const { runId, context, brief } = options;
-    const problems = check("common#/$defs/id", runId, { trusted: true });
-    if (problems.length) throw new InputError("run id", problems);
+    must("common#/$defs/id", runId);
     this.#options = options;
     this.#clock = options.clock ?? process.hrtime.bigint;
     const directory = options.directory ?? join(stateDir(), "traces");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.file = join(directory, traceName(runId));
-    // "x": a run never writes over the trace of another one
-    this.#fd = openSync(this.file, "wx", 0o600);
     this.#start = this.#clock();
-    this.write({
+    const header = this.#prepare({
       type: "header",
       schema_version: 1,
       trace_id: runId,
@@ -98,11 +96,19 @@ export class Recorder {
       context,
       ...(brief !== undefined && { brief }),
     });
+    // "x": a run never writes over the trace of another one
+    this.#fd = openSync(this.file, "wx", 0o600);
+    this.#append(header);
     this.run = new Span(this, "run");
   }
 
-  /** Records the exit code of the jail that this jail_start span started. */
+  /**
+   * Records the exit code of the jail that this jail_start span started. Wait
+   * for the jail before `finish`: nothing can be written after it.
+   */
   jailExit(jail: Span, code: number): void {
+    if (jail.name !== "jail_start")
+      throw new Error("an exit code needs the jail_start span of its jail");
     this.write({
       type: "event",
       trace_id: this.#options.runId,
@@ -132,6 +138,7 @@ export class Recorder {
           : "error",
       outcome.errorCode,
     );
+    this.#finished = true;
     closeSync(this.#fd);
     return summarize(this.#records);
   }
@@ -151,15 +158,23 @@ export class Recorder {
     return this.#records.filter((record) => record.type === "span");
   }
 
-  /** @internal Checks a line, takes the secrets out and writes it. */
+  /** @internal */
   write(record: TraceRecord): void {
-    const problems = check(`trace#/$defs/${record.type}`, record, {
-      trusted: true,
-    });
-    if (problems.length) throw new InputError("trace", problems);
+    // the number of a closed file can already belong to another one
+    if (this.#finished) throw new Error("the run has finished");
+    this.#append(this.#prepare(record));
+  }
+
+  /** Takes the secrets out of a line and checks the result. */
+  #prepare(record: TraceRecord): TraceRecord {
     const clean = redact(record, this.#options.secrets ?? []);
-    appendFileSync(this.#fd, `${JSON.stringify(clean)}\n`);
-    this.#records.push(clean);
+    must(`trace#/$defs/${record.type}`, clean);
+    return clean;
+  }
+
+  #append(record: TraceRecord): void {
+    appendFileSync(this.#fd, `${JSON.stringify(record)}\n`);
+    this.#records.push(record);
   }
 
   /** @internal */
@@ -175,7 +190,7 @@ export class Span {
   readonly #recorder: Recorder;
   readonly #parent: Span | undefined;
   readonly #start: number;
-  readonly #attributes: SpanAttributes = {};
+  #attributes: SpanAttributes = {};
   #context: Partial<RunContext> | undefined;
   readonly #open = new Set<Span>();
   readonly #ended: TraceSpan[] = [];
@@ -196,6 +211,8 @@ export class Span {
     this.#mustBeOpen();
     if (!parents[name].includes(this.name))
       throw new Error(`a ${name} span cannot be in a ${this.name} span`);
+    if (name === "turn" && attributes["estafeta.session"] === undefined)
+      throw new Error("a turn needs its session; use turn()");
     const span = new Span(this.#recorder, name, this);
     span.set(attributes);
     this.#open.add(span);
@@ -218,15 +235,29 @@ export class Span {
     });
   }
 
+  /** Adds attributes. An invalid one throws an InputError and changes nothing. */
   set(attributes: SpanAttributes): void {
+    this.#replace({ ...this.#attributes, ...attributes });
+  }
+
+  #replace(attributes: SpanAttributes): void {
     this.#mustBeOpen();
-    Object.assign(this.#attributes, attributes);
+    must("trace#/$defs/attributes", attributes);
+    this.#attributes = attributes;
   }
 
   /** What differs from the run in this part, such as the profile of a review. */
   describe(context: Partial<RunContext>): void {
     this.#mustBeOpen();
+    must("common#/$defs/runContext", context);
     this.#context = { ...this.#context, ...context };
+  }
+
+  /** The model that the adapter says it used. Anything but a model id is left out. */
+  answeredBy(model: unknown): void {
+    const context = { "gen_ai.response.model": model };
+    if (!check("common#/$defs/runContext", context, { trusted: true }).length)
+      this.describe(context as Partial<RunContext>);
   }
 
   /** Adds token counts; the strongest source of each one stays. */
@@ -234,7 +265,7 @@ export class Span {
     this.#mustBeOpen();
     if (this.name !== "turn" && this.name !== "model_call")
       throw new Error(`a ${this.name} span has no usage`);
-    addUsage(this.#attributes, counts, estimator);
+    this.#replace(addUsage(this.#attributes, counts, estimator));
   }
 
   /** Adds one to a counter of the run, or to the rate limits of a turn. */
@@ -253,8 +284,8 @@ export class Span {
   /** A chunk of output or thought arrived. Only the first one after the prompt counts. */
   outputArrived(): void {
     const key = "estafeta.time.to_first_token";
-    if (this.#accepted === undefined || this.#attributes[key] !== undefined)
-      return;
+    if (this.#done || this.#accepted === undefined) return;
+    if (this.#attributes[key] !== undefined) return;
     this.set({ [key]: (this.#recorder.now() - this.#accepted) / 1e9 });
   }
 
@@ -263,6 +294,12 @@ export class Span {
     if (this.#done) return;
     this.closeChildren();
     if (this.name === "turn") this.#measureTurn();
+    if (this.name === "permission_request")
+      this.set({
+        // nobody answered it
+        "estafeta.permission.outcome": "cancelled",
+        ...this.#attributes,
+      });
     const span: TraceSpan = {
       type: "span",
       trace_id: this.#recorder.traceId,
@@ -303,11 +340,19 @@ export class Span {
     if (!this.#ended.some(({ name }) => name === "model_call")) return;
     const model = union("model_call");
     this.set({ "estafeta.time.model": model });
-    const output = this.#attributes["gen_ai.usage.output_tokens"];
-    if (output === undefined || model === 0) return;
-    this.set({ "estafeta.output_tokens_per_second": output / model });
-    if (this.#attributes["estafeta.usage.output_tokens.lower_bound"])
-      this.set({ "estafeta.output_tokens_per_second.lower_bound": true });
+    const calls = this.#ended.filter(({ name }) => name === "model_call");
+    const turn = { id: this.id, attributes: this.#attributes };
+    const output = totalTokens(
+      usageSpans([turn], () => calls, "output"),
+      "output",
+    );
+    if (output.value === undefined || model === 0) return;
+    this.set({
+      "estafeta.output_tokens_per_second": output.value / model,
+      ...(output.lower_bound && {
+        "estafeta.output_tokens_per_second.lower_bound": true,
+      }),
+    });
   }
 
   #mustBeOpen(): void {
@@ -315,19 +360,34 @@ export class Span {
   }
 }
 
-/** A copy without the secrets. The longest goes first, because one can hold another. */
+function must(schema: string, value: unknown): void {
+  const problems = check(schema, value, { trusted: true });
+  if (problems.length) throw new InputError("trace", problems);
+}
+
+/** Fields with a fixed set of values, which cannot hold a secret. */
+const fixed =
+  /^(estafeta\.(contract\.kind|billing|session|tool\.kind|permission\.outcome|run\.status|run\.review_outcome|usage\..*\.source)|sha256|mode|delivery)$/;
+
+/**
+ * A copy without the secrets. The longest goes first, because one can hold
+ * another. The word that replaces them is valid in an identifier too.
+ */
 function redact<T>(value: T, secrets: string[]): T {
   const known = secrets.filter(Boolean).toSorted((a, b) => b.length - a.length);
   const clean = (item: unknown): unknown => {
     if (typeof item === "string")
       return known.reduce(
-        (text, secret) => text.replaceAll(secret, "[redacted]"),
+        (text, secret) => text.replaceAll(secret, "redacted"),
         item,
       );
     if (Array.isArray(item)) return item.map(clean);
     if (typeof item === "object" && item !== null)
       return Object.fromEntries(
-        Object.entries(item).map(([key, inner]) => [key, clean(inner)]),
+        Object.entries(item).map(([key, inner]) => [
+          key,
+          fixed.test(key) ? inner : clean(inner),
+        ]),
       );
     return item;
   };

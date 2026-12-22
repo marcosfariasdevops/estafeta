@@ -137,6 +137,77 @@
         "attributes": {
           "$ref": "#/$defs/attributes"
         }
+      },
+      "dependentSchemas": {
+        "name": {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "name": {
+                    "const": "run"
+                  }
+                }
+              },
+              "then": {
+                "not": {
+                  "required": ["parent_id"]
+                }
+              },
+              "else": {
+                "required": ["parent_id"]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "name": {
+                    "enum": ["turn"]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "attributes": {
+                    "required": ["estafeta.session"]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "name": {
+                    "enum": ["tool_call", "permission_request"]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "attributes": {
+                    "required": ["estafeta.tool.kind"]
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "name": {
+                    "enum": ["permission_request"]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "attributes": {
+                    "required": ["estafeta.permission.outcome"]
+                  }
+                }
+              }
+            }
+          ]
+        }
       }
     },
     "event": {
@@ -370,6 +441,69 @@
             "estafeta.usage.reasoning.output_tokens.source": {
               "enum": ["reported", "backend", "estimated"]
             }
+          }
+        },
+        "estafeta.usage.input_tokens.source": {
+          "if": {
+            "properties": {
+              "estafeta.usage.input_tokens.source": {
+                "const": "estimated"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "estafeta.usage.estimator",
+              "estafeta.usage.input_tokens.lower_bound"
+            ]
+          }
+        },
+        "estafeta.usage.output_tokens.source": {
+          "if": {
+            "properties": {
+              "estafeta.usage.output_tokens.source": {
+                "const": "estimated"
+              }
+            }
+          },
+          "then": {
+            "required": ["estafeta.usage.estimator"]
+          }
+        },
+        "estafeta.usage.cache_read.input_tokens.source": {
+          "if": {
+            "properties": {
+              "estafeta.usage.cache_read.input_tokens.source": {
+                "const": "estimated"
+              }
+            }
+          },
+          "then": {
+            "required": ["estafeta.usage.estimator"]
+          }
+        },
+        "estafeta.usage.cache_write.input_tokens.source": {
+          "if": {
+            "properties": {
+              "estafeta.usage.cache_write.input_tokens.source": {
+                "const": "estimated"
+              }
+            }
+          },
+          "then": {
+            "required": ["estafeta.usage.estimator"]
+          }
+        },
+        "estafeta.usage.reasoning.output_tokens.source": {
+          "if": {
+            "properties": {
+              "estafeta.usage.reasoning.output_tokens.source": {
+                "const": "estimated"
+              }
+            }
+          },
+          "then": {
+            "required": ["estafeta.usage.estimator"]
           }
         }
       }

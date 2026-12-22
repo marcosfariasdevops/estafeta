@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/run-summary.schema.json",
   "title": "RunSummary",
-  "description": "Totals of one run, built from its trace (ADR 0004).",
+  "description": "Totals of one run, built from its trace (ADR 0004). An interrupted run has null where only the end of the run could tell; other counts hold what was seen.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -11,14 +11,14 @@
     "trace",
     "started_at",
     "status",
-    "review_outcome",
     "observations",
     "context",
     "seconds",
     "output_tokens_per_second",
     "tools",
     "permission_denials",
-    "reliability"
+    "reliability",
+    "rounds"
   ],
   "properties": {
     "schema_version": {
@@ -43,11 +43,12 @@
       "pattern": "^[a-z][a-z0-9_]{0,63}$"
     },
     "review_outcome": {
+      "description": "Absent when the run was interrupted.",
       "$ref": "common.schema.json#/$defs/reviewOutcome"
     },
     "observations": {
       "description": "How many the agent sent.",
-      "type": "integer",
+      "type": ["integer", "null"],
       "minimum": 0,
       "maximum": 9007199254740991
     },
@@ -192,7 +193,7 @@
       ],
       "properties": {
         "retries": {
-          "type": "integer",
+          "type": ["integer", "null"],
           "minimum": 0,
           "maximum": 9007199254740991
         },
@@ -202,17 +203,17 @@
           "maximum": 9007199254740991
         },
         "fallbacks": {
-          "type": "integer",
+          "type": ["integer", "null"],
           "minimum": 0,
           "maximum": 9007199254740991
         },
         "fallbacks_refused": {
-          "type": "integer",
+          "type": ["integer", "null"],
           "minimum": 0,
           "maximum": 9007199254740991
         },
         "timeouts": {
-          "type": "integer",
+          "type": ["integer", "null"],
           "minimum": 0,
           "maximum": 9007199254740991
         },
@@ -226,6 +227,11 @@
           }
         }
       }
+    },
+    "rounds": {
+      "description": "Rounds that ended.",
+      "type": "integer",
+      "minimum": 0
     }
   }
 }
