@@ -1,0 +1,518 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/config.schema.json",
+  "title": "Config",
+  "description": "The user's configuration, read from $XDG_CONFIG_HOME/estafeta/profiles.toml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "profiles": {
+      "description": "Named choices of who does the work.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/profile"
+      }
+    },
+    "tiers": {
+      "description": "Other names for profiles, which a contract can use instead.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      }
+    },
+    "backends": {
+      "description": "Services that serve models. The name of a harness stands for that harness's own login.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "properties": {
+        "opencode": {
+          "$ref": "#/$defs/login"
+        },
+        "codex": {
+          "$ref": "#/$defs/login"
+        },
+        "claude": {
+          "$ref": "#/$defs/login"
+        },
+        "antigravity": {
+          "$ref": "#/$defs/login"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/backend"
+      }
+    },
+    "mcp": {
+      "description": "MCP servers a profile can use.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/mcpServer"
+      }
+    },
+    "sandbox": {
+      "description": "Sandbox policies. \"default\" applies to a profile that names none.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/sandboxPolicy"
+      }
+    },
+    "skill_rules": {
+      "description": "Rules that add skills. Every rule that matches applies.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/skillRule"
+      }
+    },
+    "privacy": {
+      "description": "Which providers may receive the code of which repositories. \"default\" applies unless another rule covers the whole workspace.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/privacyRule"
+      }
+    }
+  },
+  "$defs": {
+    "harness": {
+      "title": "Harness",
+      "description": "The program that runs the model.",
+      "type": "string",
+      "enum": ["opencode", "codex", "claude", "antigravity", "deepseek-harness"]
+    },
+    "sessionKind": {
+      "title": "SessionKind",
+      "description": "What a session does.",
+      "type": "string",
+      "enum": ["locate", "implement", "review"]
+    },
+    "overflow": {
+      "title": "Overflow",
+      "description": "What the plan does after its limit. Only \"refuse\" runs without the caller's authorization. Left out, it is \"unknown\".",
+      "type": "string",
+      "enum": ["refuse", "metered", "unknown"]
+    },
+    "skills": {
+      "title": "SkillLists",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "available": {
+          "description": "Skills the harness can load.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "active": {
+          "description": "Skills estafeta loads at session start.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "exclude": {
+          "description": "Skills this profile never gets, whatever a rule says.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        }
+      }
+    },
+    "profile": {
+      "title": "Profile",
+      "description": "Who does the work.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["harness", "model"],
+      "properties": {
+        "harness": {
+          "$ref": "#/$defs/harness"
+        },
+        "model": {
+          "description": "a model id on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+        },
+        "effort": {
+          "description": "a reasoning effort in lower case, as the harness names it",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+        },
+        "backend": {
+          "description": "Name of a backend. Left out, it is the harness's own login.",
+          "$ref": "common.schema.json#/$defs/profileName"
+        },
+        "skills": {
+          "$ref": "#/$defs/skills"
+        },
+        "mcp": {
+          "description": "Names of MCP servers.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "sandbox": {
+          "description": "Name of a sandbox policy.",
+          "$ref": "common.schema.json#/$defs/profileName"
+        },
+        "fallbacks": {
+          "description": "Profiles to try next, in order.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "co_author": {
+          "description": "a name and an e-mail address, such as \"Model <noreply@example.com>\"",
+          "type": "string",
+          "pattern": "^[^<>\\p{Cc}\\p{Zl}\\p{Zp}]*[^<>\\s] <[^<>\\s@]+@[^<>\\s@]+>$"
+        }
+      }
+    },
+    "protocols": {
+      "title": "Protocols",
+      "description": "The APIs the service speaks, each with its path below base_url.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "openai-responses": {
+          "description": "a path that starts with \"/\", or an empty text for the root",
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9._~-]+)*$"
+        },
+        "openai-chat": {
+          "description": "a path that starts with \"/\", or an empty text for the root",
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9._~-]+)*$"
+        },
+        "anthropic-messages": {
+          "description": "a path that starts with \"/\", or an empty text for the root",
+          "type": "string",
+          "pattern": "^(/[A-Za-z0-9._~-]+)*$"
+        }
+      }
+    },
+    "backend": {
+      "title": "Backend",
+      "description": "A service that serves models (ADR 0003).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "base_url", "protocols", "billing"],
+      "properties": {
+        "provider": {
+          "description": "Who receives the code. Privacy rules match on it. \"unknown\" when nobody can tell.",
+          "$ref": "common.schema.json#/$defs/profileName"
+        },
+        "base_url": {
+          "description": "an https URL without user, query or trailing slash",
+          "type": "string",
+          "pattern": "^https://[a-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$"
+        },
+        "protocols": {
+          "$ref": "#/$defs/protocols"
+        },
+        "key_env": {
+          "description": "the name of an environment variable in capitals, never its value",
+          "type": "string",
+          "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+        },
+        "billing": {
+          "title": "Billing",
+          "description": "How the service charges.",
+          "type": "string",
+          "enum": ["free", "flat", "metered"]
+        },
+        "overflow": {
+          "$ref": "#/$defs/overflow"
+        },
+        "plan": {
+          "description": "a plan name on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+        },
+        "pricing": {
+          "description": "Entry in the price table.",
+          "$ref": "common.schema.json#/$defs/profileName"
+        },
+        "headers": {
+          "description": "Extra headers. \"{run_id}\" stands for the id of the run. Never a secret.",
+          "type": "object",
+          "propertyNames": {
+            "description": "a header name",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,64}$"
+          },
+          "additionalProperties": {
+            "description": "a header value on one line",
+            "type": "string",
+            "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,500}$"
+          }
+        }
+      }
+    },
+    "login": {
+      "title": "Login",
+      "description": "Settings for a harness's own login.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "overflow": {
+          "$ref": "#/$defs/overflow"
+        },
+        "plan": {
+          "description": "a plan name on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+        },
+        "pricing": {
+          "description": "Entry in the price table.",
+          "$ref": "common.schema.json#/$defs/profileName"
+        }
+      }
+    },
+    "mcpServer": {
+      "title": "McpServer",
+      "description": "Either a command that runs in the jail, or a URL.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "command": {
+          "description": "a command on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,500}$"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "description": "Variables the command gets from the environment of estafeta.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "the name of an environment variable in capitals, never its value",
+            "type": "string",
+            "pattern": "^([A-Z_][A-Z0-9_]{0,127}|(https?|all|no)_proxy|npm_config_[a-z_]{1,100})$"
+          }
+        },
+        "url": {
+          "description": "an https URL without user or query",
+          "type": "string",
+          "pattern": "^https://[^\\s@?#\\p{Cc}\\p{Zl}\\p{Zp}]+$"
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["command"]
+        },
+        {
+          "required": ["url"]
+        }
+      ]
+    },
+    "sandboxPolicy": {
+      "title": "SandboxPolicy",
+      "description": "Limits of a run and hosts it may reach besides the model (ADR 0002).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "memory_mb": {
+          "type": "integer",
+          "minimum": 256,
+          "default": 8192
+        },
+        "tasks": {
+          "description": "Processes and threads at the same time.",
+          "type": "integer",
+          "minimum": 32,
+          "default": 1024
+        },
+        "cpu_percent": {
+          "description": "100 is one full CPU.",
+          "type": "integer",
+          "minimum": 10,
+          "default": 400
+        },
+        "file_size_mb": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 2048
+        },
+        "open_files": {
+          "type": "integer",
+          "minimum": 256,
+          "default": 4096
+        },
+        "cpu_seconds": {
+          "description": "CPU time of each process.",
+          "type": "integer",
+          "minimum": 1,
+          "default": 7200
+        },
+        "allow_hosts": {
+          "description": "Extra hosts, such as a package registry.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "description": "an exact host name in lower case, without scheme, port or wildcard",
+            "type": "string",
+            "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]([a-z0-9-]*[a-z0-9])?$"
+          },
+          "default": []
+        },
+        "allow_without_cgroup": {
+          "description": "Run with limits per process only when there is no user systemd.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "skillRule": {
+      "title": "SkillRule",
+      "description": "Adds skills to the sessions it matches. A field that is left out matches everything.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "model": {
+          "description": "a glob on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+        },
+        "backend": {
+          "description": "a glob on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+        },
+        "harness": {
+          "description": "a glob on one line",
+          "type": "string",
+          "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/sessionKind"
+          }
+        },
+        "available": {
+          "description": "Skills the harness can load.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "active": {
+          "description": "Skills estafeta loads at session start.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["available"]
+        },
+        {
+          "required": ["active"]
+        }
+      ]
+    },
+    "privacyRule": {
+      "title": "PrivacyRule",
+      "description": "A repository matches when one of its paths or remotes does. Every rule that matches applies.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "paths": {
+          "description": "Globs for directories. A match covers everything below it.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "description": "an absolute path or glob, or one that starts with \"~/\", without \"..\", braces or brackets (\"?\" stands for any character)",
+            "type": "string",
+            "pattern": "^(?!.*/\\.\\.(/|$))(/|~/)[^\\p{Cc}\\p{Zl}\\p{Zp}{}\\[\\]]*$",
+            "maxLength": 4096
+          }
+        },
+        "remotes": {
+          "description": "Globs for remotes, such as \"github.com/acme/*\".",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "description": "a host and a path, such as \"github.com/acme/*\", without a scheme, user, braces or brackets; a host without a dot needs a wildcard, as in \"*/acme/*\"",
+            "type": "string",
+            "pattern": "^(?=[^/]*[.*])[^/:@\\s{}\\[\\]]+(/[^/:\\s{}\\[\\]]+)*$",
+            "maxLength": 500
+          }
+        },
+        "allow": {
+          "description": "Only these providers may receive the code.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "deny": {
+          "description": "These providers never receive the code.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["allow"]
+        },
+        {
+          "required": ["deny"]
+        }
+      ]
+    }
+  }
+}

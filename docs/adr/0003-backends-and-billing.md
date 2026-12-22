@@ -59,12 +59,12 @@ estafeta reads the kind of login, never its owner, before each run:
 | Harness | Provider | `flat` when | `metered` when |
 | --- | --- | --- | --- |
 | Codex | `openai` | the login is a ChatGPT account | it is an API key |
-| Claude Code | `anthropic` | the login is a Claude account | it is an API key |
+| Claude Code | `anthropic` | the login is a Claude account on a Pro, Max or Team plan | any other kind, such as an API key or an Enterprise plan, which can charge per use |
 | Antigravity | `google` | the login is a Google account | any other kind |
-| OpenCode | `opencode` | the model id starts with `opencode-go/` | any other model id |
+| OpenCode | `opencode`; `unknown` for a model id of another service | the model id starts with `opencode-go/` | any other model id |
 
 - A kind that estafeta does not recognize counts as `metered`.
-- A built-in backend has the name of its harness. The user's configuration can set `overflow` and `plan` under that name; `overflow` is `unknown` until then, because these accounts can also have paid extra usage.
+- A built-in backend has the name of its harness. The user's configuration can set `overflow`, `plan` and `pricing` under that name; `overflow` is `unknown` until then, because these accounts can also have paid extra usage.
 - Only subscription logins and the Go model were tried. The kinds in the last column come from the format of the files and must be tested in #10.
 
 ### Keys and logins
@@ -91,9 +91,9 @@ The privacy rules (#48) match on `provider`: who receives the code, not who made
 | `openai` | Codex with its own login |
 | `anthropic` | Claude Code with its own login |
 | `google` | Antigravity with its own login |
-| `opencode` | OpenCode's own login, OpenCode Go from any harness |
+| `opencode` | OpenCode's own login with a model id that starts with `opencode/` or `opencode-go/`, OpenCode Go from any harness |
 | `deepseek` | the DeepSeek API, from DeepSeek Harness or another one |
-| `unknown` | a backend of the user without a name |
+| `unknown` | a backend of the user without a name, OpenCode with a model id of another service |
 
 A user can name other providers. `opencode` is a gateway: it passes the code to whoever hosts the model, and estafeta cannot see who that is. A rule that must exclude those hosts has to deny `opencode`. A harness on another backend can still contact its maker: Codex tried `chatgpt.com` and `github.com` on Go. The jail closes those hosts, within the limits of its egress filter ([ADR 0002](0002-sandbox-strategy.md)).
 

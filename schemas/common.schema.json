@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/common.schema.json",
+  "title": "Common definitions",
+  "description": "Definitions shared by the contract and result schemas.",
+  "$defs": {
+    "version": {
+      "description": "Version of the format.",
+      "const": 1
+    },
+    "id": {
+      "description": "lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "profileName": {
+      "description": "letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "absolutePath": {
+      "description": "an absolute path",
+      "type": "string",
+      "pattern": "^/[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
+    },
+    "path": {
+      "description": "a path relative to the workspace, without \"..\", \"*\", \".\" or empty segments, and not inside .git",
+      "type": "string",
+      "pattern": "^(?![/~])(?!([\\s\\S]*/)?(\\.\\.|\\.git)(/|$))(?!\\./)(?![\\s\\S]*/\\.(/|$))(?![\\s\\S]*//)[^*\\p{Cc}\\p{Zl}\\p{Zp}]+$",
+      "maxLength": 4096
+    },
+    "target": {
+      "description": "a path or glob relative to the workspace, without \"..\", \".\" or empty segments, and not inside .git",
+      "type": "string",
+      "pattern": "^(?![/~])(?!([\\s\\S]*([/{},|]|[?*+@!]\\())?(\\.\\.|\\.git)([/{},|)]|$))(?!\\./)(?![\\s\\S]*/\\.(/|$))(?![\\s\\S]*//)[^\\p{Cc}\\p{Zl}\\p{Zp}]+$",
+      "maxLength": 4096
+    },
+    "timeout": {
+      "description": "Time limit of the whole run, in seconds.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 86400
+    },
+    "brief": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100000,
+      "description": "text with at least one visible character",
+      "pattern": "\\S"
+    },
+    "language": {
+      "description": "a language name such as \"typescript\" or \"c++\", in lower case",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9+#.-]{0,31}$"
+    },
+    "runStatus": {
+      "title": "RunStatus",
+      "description": "How the run ended.",
+      "type": "string",
+      "enum": [
+        "succeeded",
+        "check_failed",
+        "changes_requested",
+        "review_unclear",
+        "scope_violation",
+        "refused",
+        "failed",
+        "timed_out",
+        "cancelled",
+        "interrupted"
+      ]
+    },
+    "reviewOutcome": {
+      "title": "ReviewOutcome",
+      "description": "How the review ended. \"skipped\": the contract asked for none. \"not_run\": the run ended before it.",
+      "type": "string",
+      "enum": ["approve", "changes", "unclear", "skipped", "not_run"]
+    },
+    "observation": {
+      "title": "Observation",
+      "description": "Structured feedback from the agent. It only informs: it never changes scope, status or commit eligibility, and is never an instruction for another agent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "claim", "basis"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": ["environment_problem", "disagreement", "risk", "suggestion"]
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "basis": {
+          "description": "\"measured\" needs evidence.",
+          "type": "string",
+          "enum": ["measured", "inferred"]
+        },
+        "evidence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "basis": {
+            "const": "measured"
+          }
+        },
+        "required": ["basis"]
+      },
+      "then": {
+        "required": ["evidence"]
+      }
+    },
+    "observations": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "$ref": "#/$defs/observation"
+      }
+    },
+    "location": {
+      "title": "Location",
+      "description": "Lines that talk about the topic.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "line_start", "line_end", "quote", "why"],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/resultPath"
+        },
+        "line_start": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "line_end": {
+          "description": "Not before line_start.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "quote": {
+          "description": "Text copied from these lines.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        }
+      }
+    },
+    "tokenCount": {
+      "title": "TokenCount",
+      "description": "A number of tokens and where it comes from (ADR 0004). An unknown count has no value; it is never 0.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources"],
+      "properties": {
+        "value": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["reported", "backend", "estimated", "unknown"]
+          }
+        },
+        "lower_bound": {
+          "type": "boolean"
+        }
+      },
+      "if": {
+        "type": "object",
+        "properties": {
+          "sources": {
+            "type": "array",
+            "contains": {
+              "const": "unknown"
+            }
+          }
+        },
+        "required": ["sources"]
+      },
+      "then": {
+        "description": "an unknown count has no value",
+        "not": {
+          "required": ["value"]
+        }
+      },
+      "else": {
+        "required": ["value"]
+      }
+    },
+    "usage": {
+      "title": "Usage",
+      "description": "Tokens of the whole run.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "output"],
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/tokenCount"
+        },
+        "output": {
+          "$ref": "#/$defs/tokenCount"
+        },
+        "cache_read": {
+          "$ref": "#/$defs/tokenCount"
+        },
+        "cache_write": {
+          "$ref": "#/$defs/tokenCount"
+        },
+        "reasoning": {
+          "$ref": "#/$defs/tokenCount"
+        }
+      }
+    },
+    "error": {
+      "title": "RunError",
+      "description": "Why the run did not succeed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "description": "a stable code in snake_case",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,63}$"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
+    },
+    "resultPath": {
+      "description": "a path relative to the workspace, without \"..\"",
+      "type": "string",
+      "pattern": "^(?!/)(?!([\\s\\S]*/)?\\.\\.(/|$))[^\\x00]+$",
+      "maxLength": 4096
+    }
+  }
+}

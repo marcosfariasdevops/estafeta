@@ -1,0 +1,8 @@
+version = 1
+kind = "locate"
+id = "find-retry-rules"
+profile = "fast-reader"
+brief = "Find every place that decides how often a failed request is tried again."
+targets = ["src", "docs/**/*.md"]
+topic = "retry limits and delays"
+max_results = 20

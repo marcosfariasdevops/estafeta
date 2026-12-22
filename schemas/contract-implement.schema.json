@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/contract-implement.schema.json",
+  "title": "ImplementContract",
+  "description": "Change files inside a scope, until a check passes and a review approves.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "kind",
+    "id",
+    "profile",
+    "brief",
+    "write",
+    "check",
+    "commit"
+  ],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "kind": {
+      "description": "What kind of work this is.",
+      "const": "implement"
+    },
+    "id": {
+      "description": "Name of the contract, chosen by the caller.",
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "profile": {
+      "description": "Name of a profile, or of a tier that the user's configuration maps to one.",
+      "$ref": "common.schema.json#/$defs/profileName"
+    },
+    "cwd": {
+      "description": "Root of the workspace. Left out, it is the directory of the caller.",
+      "$ref": "common.schema.json#/$defs/absolutePath"
+    },
+    "timeout": {
+      "description": "Time limit of the whole run, in seconds.",
+      "$ref": "common.schema.json#/$defs/timeout",
+      "default": 1800
+    },
+    "brief": {
+      "description": "The task, in plain words.",
+      "$ref": "common.schema.json#/$defs/brief"
+    },
+    "read": {
+      "description": "Files and directories the agent may read; \".\" is the whole repository. Left out, it is the whole repository. Git-ignored paths are included only when named.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "common.schema.json#/$defs/path"
+      }
+    },
+    "deny": {
+      "description": "Paths hidden from the agent, also inside read and write paths.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "common.schema.json#/$defs/path"
+      }
+    },
+    "history": {
+      "description": "Mount .git read-only. Only when read is the whole repository and nothing is denied.",
+      "type": "boolean",
+      "default": false
+    },
+    "language": {
+      "description": "Main language of the work. Only used to group results.",
+      "$ref": "common.schema.json#/$defs/language"
+    },
+    "category": {
+      "description": "Kind of change. Only used to group results.",
+      "type": "string",
+      "enum": ["bugfix", "feature", "refactor", "test", "docs"]
+    },
+    "write": {
+      "description": "Files and directories the agent may change. A file that does not exist yet needs its directory here.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "$ref": "common.schema.json#/$defs/path"
+      }
+    },
+    "scratch": {
+      "description": "Git-ignored paths the check may write, such as target/ or dist/. Never committed.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "$ref": "common.schema.json#/$defs/path"
+      }
+    },
+    "check": {
+      "description": "a shell command on one line",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]+$"
+    },
+    "max_attempts": {
+      "description": "Rounds the agent has to make the check pass.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 3
+    },
+    "on_fail": {
+      "description": "After the last failed check: stop, or try once more with the first fallback of the profile.",
+      "type": "string",
+      "enum": ["stop", "next-profile"],
+      "default": "stop"
+    },
+    "review": {
+      "description": "Whether another session reviews the change before the commit.",
+      "type": "string",
+      "enum": ["always", "never"],
+      "default": "always"
+    },
+    "review_profile": {
+      "description": "Profile of the review. Left out, it is the profile of the contract, in a new session.",
+      "$ref": "common.schema.json#/$defs/profileName"
+    },
+    "commit": {
+      "description": "a commit header on one line, at most 100 characters",
+      "type": "string",
+      "pattern": "^(?=[\\s\\S]*\\S)[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,100}$"
+    }
+  }
+}

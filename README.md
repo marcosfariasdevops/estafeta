@@ -2,7 +2,7 @@
 
 Contract-driven runtime that hands scoped work to coding agents and gets verified results back.
 
-> Status: design and bootstrap. Nothing is usable yet. See [docs/handoff.md](docs/handoff.md) and [ADR 0001](docs/adr/0001-stack-and-scope.md).
+> Status: early development. The configuration and the contracts can be checked; nothing runs an agent yet. See [docs/handoff.md](docs/handoff.md) and [ADR 0001](docs/adr/0001-stack-and-scope.md).
 
 An orchestrator (a person, Claude Code, Codex, Antigravity, OpenCode, DeepSeek Harness or any MCP client) gives estafeta a **contract**: what to do, which files it may read and write, how to check the result. estafeta picks a **profile** (model, harness, backend and billing, skills, MCP servers, sandbox policy), runs the harness over the [Agent Client Protocol](https://agentclientprotocol.com) through [acpx](https://github.com/openclaw/acpx) inside the [ai-jail](https://github.com/akitaonrails/ai-jail) sandbox, enforces the scope, and returns a structured result with usage recorded in a ledger.
 
@@ -11,6 +11,18 @@ An orchestrator (a person, Claude Code, Codex, Antigravity, OpenCode, DeepSeek H
 - **Native first.** Skills and MCP servers reach each harness the way that harness loads its own; text injected into the prompt is only a fallback.
 - **Two interfaces.** A CLI and an MCP server with the same contracts.
 - **Sandboxed.** ai-jail around acpx and every agent it starts, plus estafeta's own layer (path-scoped permissions, masks for harness config in the workspace, no git metadata unless the contract asks for it, a post-run diff guard).
+
+## Usage
+
+Copy [`examples/profiles.toml`](examples/profiles.toml) to `~/.config/estafeta/profiles.toml` and adapt it. The fields are described in [docs/architecture.md](docs/architecture.md#profiles), the privacy rules in [docs/privacy.md](docs/privacy.md).
+
+```sh
+estafeta validate                   # check the configuration
+estafeta validate fix-retries.toml  # and a contract, with its profiles and the privacy rules
+estafeta profiles                   # who can do the work, and how it is billed
+```
+
+`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. Both commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json) and [`cli-profiles`](schemas/cli-profiles.schema.json). When `profiles` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
 
 ## Requirements
 
