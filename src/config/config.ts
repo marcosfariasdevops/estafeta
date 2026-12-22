@@ -141,7 +141,7 @@ function holdsSecret(text: string): boolean {
       text,
     ) ||
     // without padding, the mix of characters tells it from a word
-    /\b[Bb]asic\s+(?=[A-Za-z+/]*(\d|[a-z][A-Z]))[A-Za-z0-9+/]{8,}/.test(text)
+    /\b[Bb]asic\s+(?=[A-Za-z+/]*\d)[A-Za-z0-9+/]{8,}/.test(text)
   );
 }
 
