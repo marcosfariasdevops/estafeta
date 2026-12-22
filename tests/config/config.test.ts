@@ -265,11 +265,12 @@ test("an ordinary MCP server is not mistaken for a secret", () => {
     env: ["DOCS_TOKEN", "https_proxy", "npm_config_registry"],
   };
   assert.deepEqual(problems({ mcp: { files: server } }), []);
-  refused(
-    { mcp: { a: { command: "x", args: ["--api-key=4aaa"] } } },
-    "mcp.a.args[0]",
-    /looks like a secret/,
-  );
+  for (const arg of ["--api-key=4aaa", "--token=1234:AA", "Basic aaaaBBBB"])
+    refused(
+      { mcp: { a: { command: "x", args: [arg] } } },
+      "mcp.a.args[0]",
+      /looks like a secret/,
+    );
 });
 
 test("a wrong name or a missing choice says what to do", () => {

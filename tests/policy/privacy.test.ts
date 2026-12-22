@@ -147,6 +147,7 @@ test("a glob with many wildcards is matched quickly", () => {
     paths: [`/${"a".repeat(300)}`],
     aliases: [],
     remotes: [],
+    mentions: [],
     detached: false,
   };
   const all = config(rule);
@@ -286,6 +287,23 @@ test("a rule holds for a repository that is linked into its directory", () => {
     if (PWD === undefined) delete process.env.PWD;
     else process.env.PWD = PWD;
   }
+  // each link of a chain counts, not only its ends
+  symlinkSync(link, join(dir, "current"));
+  symlinkSync(join(dir, "work"), join(dir, "w"));
+  for (const path of ["current", "current/src", "w/linked"])
+    assert.ok(
+      refusal(deny({ paths: ["~/work"] }), "codex", join(dir, path)),
+      path,
+    );
+  // a home behind a link, as /home on Fedora Atomic
+  symlinkSync(dir, join(dir, "data", "home"));
+  assert.ok(
+    refusal(
+      deny({ paths: ["~/work"] }),
+      "codex",
+      join(dir, "data", "home", "work", "linked"),
+    ),
+  );
   // a link must not move code out of the reach of the default
   const rules = {
     open: { paths: ["~/work"], allow: ["openai"] },
@@ -358,6 +376,24 @@ test("git's rewrites apply to every address of a remote", () => {
   }
 });
 
+test("one public address does not open a private repository", () => {
+  const app = create(join(dir, "fork"));
+  const rules = {
+    oss: { remotes: ["github.com/oss/*"], allow: ["openai"] },
+    default: { deny: ["openai"] },
+  };
+  git(app, "remote", "add", "up", "https://github.com/oss/app");
+  assert.equal(refusal(rules, "codex", app), undefined);
+  git(app, "remote", "add", "origin", "https://github.com/me/app");
+  assert.equal(refusal(rules, "codex", app)?.rule, "default");
+  const mine = { remotes: ["github.com/me/*"], allow: ["openai"] };
+  assert.equal(refusal({ ...rules, mine }, "codex", app), undefined);
+  git(app, "remote", "remove", "up");
+  git(app, "config", "branch.pr.remote", "https://github.com/oss/app");
+  git(app, "config", "branch.main.remote", "");
+  assert.equal(refusal(rules, "codex", app)?.rule, "default");
+});
+
 test("a pattern that could never match is refused, .git is ignored", () => {
   for (const path of ["~/{a,b}", "~/[Ww]ork", "/a/../b", "/a/.."])
     assert.throws(() => config(deny({ paths: [path] })), InputError, path);
@@ -391,6 +427,23 @@ test("a linked worktree keeps the rules of an unusual main repository", () => {
   assert.ok(
     refusal(deny({ paths: ["~/sup/sub"] }), "codex", join(dir, "wt-sub")),
     "submodule",
+  );
+
+  git(sup, "commit", "-qm", "sub");
+  const second = join(dir, "wt-sup");
+  git(sup, "worktree", "add", "-q", second);
+  git(
+    second,
+    "-c",
+    "protocol.file.allow=always",
+    "submodule",
+    "update",
+    "-q",
+    "--init",
+  );
+  assert.ok(
+    refusal(deny({ paths: ["~/sup/sub"] }), "codex", join(second, "sub")),
+    "submodule of a linked worktree",
   );
 
   const apart = create(

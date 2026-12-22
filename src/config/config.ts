@@ -137,9 +137,11 @@ function holdsSecret(text: string): boolean {
     /(^|[^A-Za-z0-9])(sk[-_]|gsk_|hf_|gh[opsur]_|github_pat_|xox[a-z]-|AIza|AKIA|eyJ)/.test(
       text,
     ) ||
-    /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=(?!\d+(?![\w-]))[^\s$/]/i.test(
+    /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=(?!\d+([\s&]|$))[^\s$/]/i.test(
       text,
-    )
+    ) ||
+    // without padding, the mix of characters tells it from a word
+    /\b[Bb]asic\s+(?=[A-Za-z+/]*(\d|[a-z][A-Z]))[A-Za-z0-9+/]{8,}/.test(text)
   );
 }
 

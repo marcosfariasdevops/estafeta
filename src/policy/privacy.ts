@@ -4,16 +4,18 @@ import { homedir } from "node:os";
 import { dirname, join, normalize, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
-import { configFile } from "../paths.ts";
+import { configFile, followLinks } from "../paths.ts";
 
 /** What privacy rules match on. */
 export interface Repository {
   /** Real paths: the workspace, the root of its worktree and the main repository. */
   paths: string[];
-  /** The same workspace and root as the user wrote them, through symlinks. */
+  /** Other paths of the workspace and the root, through each symlink on the way. */
   aliases: string[];
-  /** Remotes as `host/path`. */
+  /** The addresses that git uses for the named remotes, as `host/path`. */
   remotes: string[];
+  /** Addresses that are only written somewhere: before a rewrite, or in a branch. */
+  mentions: string[];
   /** Git no longer knows where the main repository of this linked worktree is. */
   detached: boolean;
 }
@@ -32,9 +34,12 @@ export function findRepository(workspace: string): Repository {
   const paths = new Set([cwd]);
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
   const aliases = new Set(
-    [resolve(workspace), resolve(process.env.PWD ?? cwd)].filter(
-      (path) => path !== cwd && existsSync(path) && realpathSync(path) === cwd,
-    ),
+    [workspace, process.env.PWD ?? cwd]
+      .flatMap(followLinks)
+      .filter(
+        (path) =>
+          path !== cwd && existsSync(path) && realpathSync(path) === cwd,
+      ),
   );
   const root = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir");
   if (root.status !== 0) {
@@ -43,6 +48,7 @@ export function findRepository(workspace: string): Repository {
         paths: [cwd],
         aliases: [...aliases],
         remotes: [],
+        mentions: [],
         detached: false,
       };
     throw new Error(`git cannot read ${cwd}: ${root.stderr.trim()}`);
@@ -55,23 +61,22 @@ export function findRepository(workspace: string): Repository {
     for (const alias of [...aliases])
       if (alias.endsWith(below)) aliases.add(alias.slice(0, -below.length));
   }
-  const main = findMain(cwd, realpathSync(line(root.stdout)));
+  const main = findMain(cwd);
   for (const path of main.paths) paths.add(path);
   return {
     paths: [...paths],
     aliases: [...aliases],
-    remotes: findRemotes(cwd),
+    ...findRemotes(cwd),
     detached: main.detached,
   };
 }
 
 /** Where the main repository is, also from a linked worktree. */
-function findMain(cwd: string, gitDir: string) {
-  const common = realpathSync(
-    line(
-      must(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")),
-    ),
-  );
+function findMain(cwd: string): { paths: string[]; detached: boolean } {
+  const ask = (...args: string[]) =>
+    line(must(git(cwd, "rev-parse", "--path-format=absolute", ...args)));
+  const gitDir = realpathSync(ask("--git-dir"));
+  const common = realpathSync(ask("--git-common-dir"));
   const setting = (...args: string[]) =>
     ["config", "config.worktree"]
       .map((name) => join(common, name))
@@ -87,25 +92,37 @@ function findMain(cwd: string, gitDir: string) {
     const path = resolve(common, worktree);
     paths.push(existsSync(path) ? realpathSync(path) : path);
   }
+  // a submodule in a linked worktree of its superproject has a place in the main one
+  const above = ask("--show-superproject-working-tree");
+  const parent = above ? findMain(above) : undefined;
+  if (parent) {
+    const place = relative(
+      realpathSync(above),
+      realpathSync(ask("--show-toplevel")),
+    );
+    paths.push(...parent.paths.map((path) => join(path, place)));
+  }
   const bare = setting("--type=bool", "--get", "core.bare") === "true";
   return {
     paths,
-    detached: gitDir !== common && !usual && !worktree && !bare,
+    detached:
+      parent?.detached || (gitDir !== common && !usual && !worktree && !bare),
   };
 }
 
-/** Every address for fetching and pushing, as written and as git rewrites it. */
-function findRemotes(cwd: string): string[] {
+/** The addresses for fetching and pushing, and others that the configuration names. */
+function findRemotes(cwd: string): Pick<Repository, "remotes" | "mentions"> {
   const lines = (text: string) => text.split("\n").filter(Boolean);
-  const urls: string[] = [];
+  const remotes: string[] = [];
+  const mentions: string[] = [];
   const names = lines(must(git(cwd, "remote")));
   for (const name of names) {
     const written = ["url", "pushurl"].flatMap((key) =>
       lines(git(cwd, "config", "--get-all", `remote.${name}.${key}`).stdout),
     );
     if (!written.length) continue;
-    urls.push(
-      ...written,
+    mentions.push(...written);
+    remotes.push(
       ...lines(must(git(cwd, "remote", "get-url", "--all", name))),
       ...lines(must(git(cwd, "remote", "get-url", "--push", "--all", name))),
     );
@@ -114,15 +131,20 @@ function findRemotes(cwd: string): string[] {
   const direct = git(
     cwd,
     "config",
+    "--null",
     "--get-regexp",
     "^(branch\\..*\\.(remote|pushremote)|remote\\.pushdefault)$",
   );
-  for (const entry of lines(direct.stdout)) {
-    const url = entry.slice(entry.lastIndexOf(" ") + 1);
-    if (url === "." || names.includes(url)) continue;
-    urls.push(url, line(must(git(cwd, "ls-remote", "--get-url", "--", url))));
+  for (const entry of direct.stdout.split("\0")) {
+    const url = entry.split("\n")[1];
+    if (!url || url === "." || names.includes(url)) continue;
+    mentions.push(
+      url,
+      line(must(git(cwd, "ls-remote", "--get-url", "--", url))),
+    );
   }
-  return [...new Set(urls.map(normalizeRemote))];
+  const unique = (urls: string[]) => [...new Set(urls.map(normalizeRemote))];
+  return { remotes: unique(remotes), mentions: unique(mentions) };
 }
 
 /**
@@ -138,11 +160,16 @@ export function refuseSession(
   const { provider } = backend;
   const same = (name: string) => name.toLowerCase() === provider.toLowerCase();
   const { default: fallback, ...named } = config.privacy ?? {};
-  const rules = Object.entries(named).filter(
-    ([, rule]) => covered(rule, repository) || touched(rule, repository),
+  const rules = Object.entries(named).filter(([, rule]) =>
+    applies(rule, repository),
   );
-  // a rule about only a part of the workspace does not replace the default
-  if (fallback && !rules.some(([, rule]) => covered(rule, repository)))
+  if (
+    fallback &&
+    !replaceDefault(
+      rules.map(([, rule]) => rule),
+      repository,
+    )
+  )
     rules.push(["default", fallback]);
   for (const [rule, { allow, deny }] of rules) {
     const reason = same("unknown")
@@ -164,31 +191,44 @@ export function refuseSession(
 
 type Rule = NonNullable<Config["privacy"]>[string];
 
-/** Whether the rule is about the whole workspace. */
-function covered(rule: Rule, { paths, remotes }: Repository): boolean {
+/** Whether the rule is about the workspace, or may be about a part of it. */
+function applies(
+  rule: Rule,
+  { paths, aliases, remotes, mentions, detached }: Repository,
+): boolean {
+  const known = globs(rule);
+  const all = [...paths, ...aliases];
   return (
-    globs(rule).some((glob) => paths.some((path) => covers(glob, path))) ||
-    (rule.remotes ?? []).some((glob) =>
-      remotes.some((remote) => covers(normalizeRemote(glob), remote)),
-    )
+    (detached && known.length > 0) ||
+    known.some((glob) =>
+      all.some((path) => covers(glob, path) || reachesInto(glob, path)),
+    ) ||
+    [...remotes, ...mentions].some((remote) => coversRemote(rule, remote))
   );
 }
 
-/** Whether the rule may be about the workspace or a part of it. */
-function touched(
-  rule: Rule,
-  { paths, aliases, detached }: Repository,
+/**
+ * Whether these rules say enough to leave the default out: one is about the
+ * whole workspace by its real path, or together they know every remote. A
+ * link, a branch or one public remote must not open a private repository.
+ */
+function replaceDefault(
+  rules: Rule[],
+  { paths, remotes }: Repository,
 ): boolean {
-  const known = globs(rule);
   return (
-    (detached && known.length > 0) ||
-    known.some(
-      (glob) =>
-        aliases.some((path) => covers(glob, path)) ||
-        [...paths, ...aliases].some((path) => reachesInto(glob, path)),
-    )
+    rules
+      .flatMap(globs)
+      .some((glob) => paths.some((path) => covers(glob, path))) ||
+    (remotes.length > 0 &&
+      remotes.every((remote) =>
+        rules.some((rule) => coversRemote(rule, remote)),
+      ))
   );
 }
+
+const coversRemote = (rule: Rule, remote: string) =>
+  (rule.remotes ?? []).some((glob) => covers(normalizeRemote(glob), remote));
 
 const globs = (rule: Rule) => (rule.paths ?? []).flatMap(canonical);
 
