@@ -8,12 +8,16 @@ A public, Apache-2.0, TypeScript tool that hands **contracts** (never free promp
 
 ## Where to start
 
-Milestones 1, 2, 3 and 6 are done. The next one is milestone 4.
+Milestones 1, 2, 3 and 6 are done. The work paused on 2026-12-22, before milestone 4, after a review of the whole repository and of the plan. No branch or pull request is open from before the pause.
 
 1. Read the decisions of milestone 2: [ADR 0002, sandbox](adr/0002-sandbox-strategy.md) and [ADR 0003, backends and billing](adr/0003-backends-and-billing.md). The evidence is in `docs/spikes/`.
 2. Read what milestone 3 built: profiles and contracts in [architecture.md](architecture.md), the [privacy rules](privacy.md), and `estafeta validate` and `estafeta profiles`.
-3. Read what milestone 6 built: traces and summaries in [architecture.md](architecture.md), the [prices](pricing.md) and the [estimated tokens](estimation.md). Nothing calls them yet; #13 lists what the executor has to call.
-4. Before the executor (#13), run the harnesses in `srt` (#75), because the result can change the choice of sandbox.
+3. Read what milestone 6 built: traces and summaries in [architecture.md](architecture.md), the [prices](pricing.md) and the [estimated tokens](estimation.md). Nothing calls them yet; #101 and #13 list what the executor has to call.
+4. Start milestone 4 with what waits for nothing: the gaps in the checks (#95), the recorder (#96), the tools of a sandbox policy (#97), and the missing tests (#106). #104 and #105 repair the scripts shared with repo-standard; #104 comes before the first release (#52).
+5. Run the harnesses in `srt` (#75) before the mounts (#98) and the logins (#99), because the result can change the choice of sandbox. It spends the quota of the owner's accounts, so ask first.
+6. The executor (#13) puts the parts #96 and #98 to #101 together.
+
+Four decisions are open. Each issue has a proposal: how to keep a contract out of login directories (#95), what backs a `scratch` path (#98), who installs acpx and the adapters (#99), and which jail runs the check that counts (#18).
 
 Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 
@@ -27,16 +31,17 @@ In working order; the number is only the GitHub identifier.
 | 2 | [Runtime spike: acpx inside ai-jail](https://github.com/marcosfariasdevops/estafeta/milestone/2) | #4 acpx CLI × five harnesses, #5 harness × backend, #6 embedded `acpx/runtime`, #7 hostile-workspace suite, #8 ADR sandbox strategy, #9 ADR backends and billing, #21 estimator spike, #34 skill activation per harness |
 | 3 | [Profiles and contracts](https://github.com/marcosfariasdevops/estafeta/milestone/3) | #10 profile schema, #11 contract schemas, #12 `validate` and `profiles`, #48 privacy rules per repository |
 | 6 | [Telemetry, pricing and token estimation](https://github.com/marcosfariasdevops/estafeta/milestone/6) | #22 recorder, #23 pricing, #24 estimators |
-| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics, #35 agent observations, #49 worktree lock and crash recovery, #50 retention and `clean`, #51 `init`, #52 package and release workflow. Version 0.1 follows. |
+| 4 | [First contract end to end: locate](https://github.com/marcosfariasdevops/estafeta/milestone/4) | #75 harnesses in `srt`, #95 gaps in the checks, #96 recorder, #97 tools in a sandbox policy, #98 mounts, #99 logins and backends, #100 may a session open, #101 usage and price, #102 host of Antigravity, #104 secret scan and review gate, #105 workflow scripts, #106 missing tests, #13 executor, #14 ledger, #15 `locate` via CLI, #16 MCP server, #29 offline profile diagnostics, #35 agent observations, #49 worktree lock and crash recovery, #50 retention and `clean`, #51 `init`, #52 package and release workflow. Version 0.1 follows. |
 | 5 | [Implement contracts](https://github.com/marcosfariasdevops/estafeta/milestone/5) | #17 diff guard, #18 check and fix loop, #19 review and commit, #53 long runs over MCP. Version 0.2 follows. |
 | 7 | [Bench and compare](https://github.com/marcosfariasdevops/estafeta/milestone/7) | #25 locate suite, #26 report, #30 metered spending ceiling, #65 DeepSeek API and a reached limit (waits for a key). Start after locate. |
-| 8 | [Skills by model and contract kind](https://github.com/marcosfariasdevops/estafeta/milestone/8) | #36 trusted sources and staging, #37 delivery and activation per harness. Start after milestones 4 and 6. |
+| 8 | [Skills by model and contract kind](https://github.com/marcosfariasdevops/estafeta/milestone/8) | #36 trusted sources and staging, #37 delivery and activation per harness. Start after milestones 5 and 7; #36 can start after milestone 4. |
 | 9 | [Trials and local evidence](https://github.com/marcosfariasdevops/estafeta/milestone/9) | #38 ADR trials and evidence, #27 implement bench fixtures, #39 trial runner, #40 compare and adopt, #41 local recommendations. Start after milestones 5, 7 and 8. |
 | 10 | [Shared evidence and results site](https://github.com/marcosfariasdevops/estafeta/milestone/10) | #42 evidence format, #43 publish with consent, #44 ranked results site, #45 shared evidence in recommendations, #54 review gate for outside authors. Start after milestone 9. |
+| 11 | [Upstream sandbox fixes](https://github.com/marcosfariasdevops/estafeta/milestone/11) | #71 to #74, reports to ai-jail. No milestone waits for it. Start after #75; the owner approves each report. |
 
 The locate benchmark can proceed alongside implement.
 
-- The executor (#13) requires caller authorization before any metered session, including fallback and review. A `flat` backend needs it too, unless the user has set that its plan refuses at the limit (ADR 0003). Over MCP, the person who registers the server must also start it with `--allow-metered`.
+- The executor (#13, #100) requires caller authorization before any metered session, including fallback and review. A `flat` backend needs it too, unless the user has set that its plan refuses at the limit (ADR 0003). Over MCP, the person who registers the server must also start it with `--allow-metered`.
 - Version 1 supports Linux only.
 - Privacy rules in the user config (#48) say which providers may receive a repository's code. They also hold for fallback, review and trials.
 - Only the contract's paths are in the jail: `read` paths read-only, `write` and `scratch` paths writable. `.git` and git-ignored files stay out unless the contract asks for them (ADR 0002). Each run gets its own harness state with only the login, without its refresh token, never the host's own directory. Permissions deny by default; commands are approved and recorded, because the mounts limit them. Everything that leaves the jail is untrusted.
@@ -50,8 +55,7 @@ The locate benchmark can proceed alongside implement.
 
 Later milestones, not published yet. Milestone 2 is done, so they can be planned; its answers are in the ADRs and in `docs/spikes/`:
 
-- **MCP delivery and guidance pack**: per-run MCP for every harness (acpx `mcpServers`), plus a pack of skills, MCP config and rules that teaches each orchestrator to use estafeta. Consider [rulesync](https://github.com/dyoshikawa/rulesync) for rendering it.
-- **Security layer and upstream**: estafeta's layer from ADR 0002 and the ai-jail pull requests.
+- **Guidance pack**: a pack of skills, MCP config and rules that teaches each orchestrator to use estafeta. Consider [rulesync](https://github.com/dyoshikawa/rulesync) for rendering it.
 - **Batches, background jobs and compare** (acpx has `compare`).
 - **repo-standard integration**: a thin skill that replaces `skills/delegate`.
 
