@@ -43,6 +43,8 @@ Use the OpenTelemetry GenAI name where one exists, and `estafeta.*` otherwise. T
 
 OTLP export is out of scope. It stays possible because the span fields and the names map one to one.
 
+A `turn` names its session in `estafeta.session`, and a span with an estimated count names the estimator in `estafeta.usage.estimator`. The answer to a `permission_request` is in `estafeta.permission.outcome`. A `tool_call` and a `permission_request` have the kind of the tool in `estafeta.tool.kind`.
+
 ### Usage sources
 
 Every token count has a source:
@@ -92,8 +94,6 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 
 The usage endpoint of a flat plan returns an account total, so the difference between the readings before and after a run is a check and not a measure of that run (ADR 0003). The quota fraction is `unknown` when the plan does not state its limit in money.
 
-A `turn` names its session in `estafeta.session`, and a span with an estimated count names the estimator in `estafeta.usage.estimator`. The answer to a `permission_request` is in `estafeta.permission.outcome`.
-
 The currency is in `estafeta.cost.currency`, and that of the reported cost in `estafeta.cost.reported.currency`. The price can depend on the time of the day, so a `turn` and a `model_call` have `estafeta.time.started_at` and `estafeta.time.ended_at` from the system clock.
 
 A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_stayed_below_limit` when every plan was below its limit before and after it and no quota window was reset in between; the cost of those turns is then 0. The quota windows are five hours, a week and a month.
@@ -123,10 +123,10 @@ A union counts overlapping spans once. Session duration is always measured. When
 
 | Metric | Unit | Span | Name |
 | --- | --- | --- | --- |
-| Calls per tool kind | count | `tool_call` | `estafeta.tool.calls` |
+| Calls per tool kind | count | `tool_call` | number of `tool_call` spans |
 | Duration per tool kind | s | `tool_call` | span duration |
-| Failures per tool kind | count | `tool_call` | `estafeta.tool.failures` |
-| Denials per tool kind | count | `permission_request` | `estafeta.tool.denials` |
+| Failures per tool kind | count | `tool_call` | `tool_call` spans that ended as `error` |
+| Denials per tool kind | count | `permission_request` | `permission_request` spans with the outcome `denied` |
 
 **Reliability** (source: the executor)
 
@@ -143,7 +143,7 @@ A union counts overlapping spans once. Session duration is always measured. When
 | Metric | Unit | Span | Name |
 | --- | --- | --- | --- |
 | Status of the run | enum | `run` | `estafeta.run.status` |
-| Review outcome; `not_run` without a review | enum | `run` | `estafeta.run.review_outcome` |
+| Review outcome; `skipped` when the contract asks for no review, `not_run` when the run ended before it | enum | `run` | `estafeta.run.review_outcome` |
 | Observations that the agent sent | count | `run` | `estafeta.run.observations` |
 
 **Quality** (source: estafeta's validation of the result)
