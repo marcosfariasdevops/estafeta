@@ -135,7 +135,13 @@ function resolveBackend(
     : undefined;
   return {
     name,
-    provider: own?.provider ?? harnesses[harness].login?.provider ?? "unknown",
+    // OpenCode sends a model of another service to that service
+    provider:
+      own?.provider ??
+      (harness === "opencode" && !/^opencode(-go)?\//.test(model)
+        ? "unknown"
+        : harnesses[harness].login?.provider) ??
+      "unknown",
     billing,
     ...(billing === "flat" && { overflow }),
     needsAuthorization:

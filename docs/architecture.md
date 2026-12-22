@@ -110,6 +110,7 @@ The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.confi
 | `backends.<name>` | a service: `provider`, `base_url`, `protocols`, `key_env`, `billing`, `overflow`, `plan`, `pricing`, `headers` ([ADR 0003](adr/0003-backends-and-billing.md)). The name of a harness stands for its own login and takes only `overflow`, `plan` and `pricing` |
 | `mcp.<name>` | an MCP server: `command`, `args` and `env` (names only), or `url` |
 | `sandbox.<name>` | limits of a run, extra hosts, and whether it may run without a cgroup. `default` applies to a profile that names none |
+| `privacy.<name>` | which providers may receive the code of which repositories; see [privacy.md](privacy.md) |
 | `skill_rules` | globs for `model`, `backend` and `harness`, a list of `kinds`, and the skills to add |
 
 Keys stay in environment variables, which the configuration names in capitals. Values that look like a key are refused in headers and MCP servers. This finds common mistakes, not every secret.

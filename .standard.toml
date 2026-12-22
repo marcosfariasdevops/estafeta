@@ -15,6 +15,6 @@ require_attribution = false
 own = [".github/workflows/ci.yml", "docs/testing.md"]
 
 [review]
-deep = ["package.json", "*tsconfig*.json", "*biome.json*", "*.npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", "schemas/*", "src/validation.ts", "src/paths.ts", "src/config/*", "src/input.ts", "src/contracts/*", "src/executor/*", "src/contracts/implement/*", "tests/hostile/*"]
+deep = ["package.json", "*tsconfig*.json", "*biome.json*", "*.npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", "schemas/*", "src/validation.ts", "src/paths.ts", "src/config/*", "src/policy/*", "src/input.ts", "src/contracts/*", "src/executor/*", "src/contracts/implement/*", "tests/hostile/*"]
 light = []
 skip = []

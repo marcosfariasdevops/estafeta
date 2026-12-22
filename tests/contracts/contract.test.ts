@@ -125,7 +125,13 @@ test("a missing, unknown or misplaced field is refused", () => {
 });
 
 test("a contract cannot grant itself billing or privacy", () => {
-  for (const key of ["allow_metered", "billing", "allow", "providers"])
+  for (const key of [
+    "allow_metered",
+    "billing",
+    "allow",
+    "privacy",
+    "providers",
+  ])
     refused({ ...implement, [key]: true }, key, /unknown field/);
 });
 
@@ -253,6 +259,44 @@ test("the default and the real directory of the configuration are protected", ()
     const own = /estafeta's own configuration/;
     refused(
       { ...locate, read: ["dotfiles"], targets: ["dotfiles"] },
+      "read[0]",
+      own,
+      dir,
+    );
+    // hiding the file is enough: the rest of the repository stays usable
+    assert.deepEqual(
+      problems(
+        {
+          ...locate,
+          read: ["dotfiles"],
+          targets: ["dotfiles"],
+          deny: ["dotfiles/profiles.toml"],
+        },
+        dir,
+      ),
+      [],
+    );
+    // a link on the way could be replaced to lead to other rules
+    mkdirSync(join(dir, "links"));
+    symlinkSync(
+      join(dir, "dotfiles", "profiles.toml"),
+      join(dir, "links", "middle.toml"),
+    );
+    symlinkSync(join("..", "links", "middle.toml"), join(dir, "config", "l"));
+    process.env.ESTAFETA_CONFIG = join(dir, "config", "l");
+    refused(
+      { ...locate, read: ["links"], targets: ["links"] },
+      "read[0]",
+      own,
+      dir,
+    );
+    // the same for a link to a directory above the file
+    mkdirSync(join(dir, "store"));
+    symlinkSync(join(dir, "store"), join(dir, "links", "store"));
+    symlinkSync(join(dir, "links", "store"), join(dir, "above"));
+    process.env.ESTAFETA_CONFIG = join(dir, "above", "profiles.toml");
+    refused(
+      { ...locate, read: ["links"], targets: ["links"] },
       "read[0]",
       own,
       dir,

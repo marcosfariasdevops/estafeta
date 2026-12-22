@@ -4,7 +4,7 @@ import type {
   LocateContract as LocateInput,
 } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
-import { configDirs, stateDir } from "../paths.ts";
+import { configPaths, stateDir } from "../paths.ts";
 import { check, InputError, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
@@ -148,7 +148,7 @@ function findConflicts(contract: Contract): Problem[] {
 
   for (const [name, own] of [
     ["state", stateDir()],
-    ...configDirs().map((dir) => ["configuration", dir] as const),
+    ...configPaths().map((path) => ["configuration", path] as const),
   ] as const) {
     if (denied(own)) continue;
     for (const [key, paths] of [["read", read] as const, ...writable])

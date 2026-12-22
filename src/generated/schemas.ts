@@ -74,6 +74,41 @@ export type SkillRule = {
  */
 export type SessionKind = "locate" | "implement" | "review";
 /**
+ * A repository matches when one of its paths or remotes does. Every rule that matches applies.
+ */
+export type PrivacyRule = {
+  [k: string]: unknown;
+} & {
+  /**
+   * Globs for directories. A match covers everything below it.
+   *
+   * @minItems 1
+   *
+   * Items: an absolute path or glob, or one that starts with "~/", without "..", braces or brackets ("?" stands for any character)
+   */
+  paths?: string[];
+  /**
+   * Globs for remotes, such as "github.com/acme/*".
+   *
+   * @minItems 1
+   *
+   * Items: a host and a path, such as "github.com/acme/*", without a scheme, user, braces or brackets; a host without a dot needs a wildcard, as in "* /acme/*"
+   */
+  remotes?: string[];
+  /**
+   * Only these providers may receive the code.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  allow?: string[];
+  /**
+   * These providers never receive the code.
+   *
+   * Items: letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  deny?: string[];
+};
+/**
  * Result of an implement contract.
  */
 export type ImplementResult = {
@@ -187,6 +222,12 @@ export interface Config {
    * Rules that add skills. Every rule that matches applies.
    */
   skill_rules?: SkillRule[];
+  /**
+   * Which providers may receive the code of which repositories. "default" covers the repositories that no other rule matches.
+   */
+  privacy?: {
+    [k: string]: PrivacyRule;
+  };
 }
 /**
  * Who does the work.

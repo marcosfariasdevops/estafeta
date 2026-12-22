@@ -1,0 +1,37 @@
+# Privacy: who may receive your code
+
+A harness sends the code it reads to the provider of its backend. Rules in your configuration say which providers may receive the code of which repositories. estafeta checks them before every session: the first one, a fallback and a review.
+
+```toml
+# ~/.config/estafeta/profiles.toml
+[privacy.work]
+paths = ["~/work"]
+remotes = ["github.com/acme/*"]
+allow = ["openai"]
+
+[privacy.default]
+deny = ["google"]
+```
+
+## Rules
+
+- A rule matches a repository when one of its `paths` or one of its `remotes` does.
+- **Every rule that matches applies.** A provider must be in each `allow` list and in no `deny` list. `privacy.default` applies when no other rule covers the whole workspace: a rule for one directory inside it is added to the default and does not replace it. Rules with `remotes` replace the default only when together they match every remote, so a public `upstream` does not open a private fork.
+- `paths` are directories or globs, and cover everything below them. `*` and `?` stay within one directory name, `**` does not. `{}`, `[]` and `..` are refused. Symlinks are resolved, and a workspace that you open through a symlink is judged by every path on the way; the default then applies too. The path of the main repository counts for a linked worktree.
+- A workspace above the directory of a rule is covered too, and so are the other directories of the same repository: a `deny` for `~/mono/private` also holds in `~/mono/public`. With a wildcard it is enough that such a directory could exist below the workspace: `~/**/secret` applies to every workspace in your home.
+- `remotes` are written as `host/path`, in any case; an ending `.git` is ignored. The host needs a dot or a `*`, because `acme/*` is most often a forgotten host. All remotes of the repository count, for fetching and for pushing, after the `insteadOf` rewrites of your git configuration.
+- The names of the providers are those of [ADR 0003](adr/0003-backends-and-billing.md#provider-names) and those of your backends. An unknown name in a rule is an error, because a typing error would let the code out. A backend with the provider `unknown` is refused wherever a rule applies.
+- When git cannot read the repository, the run is refused.
+
+A forbidden first or review profile ends the run as `refused`; a forbidden fallback is skipped and recorded. The error names the rule and the file. Neither a contract nor an MCP call can change a rule: they live only in your configuration.
+
+## Limits
+
+- The rules control where estafeta sends code, **not what a provider does with it**. `opencode` is a gateway: it passes the code to the company that hosts the model.
+- They match the provider that the configuration names. A backend with a wrong `provider` is judged by that wrong name.
+- They hold for the model. An MCP server or an extra host of a sandbox policy can also receive code, and a hostile agent can send out what it reads ([ADR 0002](adr/0002-sandbox-strategy.md#consequences)).
+- A host alias in your SSH configuration is not resolved: `git@work:acme/app` is `work/acme/app`. Use `*/acme/*` in `remotes`, or use `paths`. In the same way, `ssh.github.com` is not `github.com`.
+- A linked worktree of a repository made with `--separate-git-dir`, or whose `.git` is a symlink, does not know where its main repository is. Every rule with `paths` then applies to it. When the symlink leads to a directory that is also named `.git`, estafeta takes the directory above that one for the main repository.
+- A repository that is linked into the directory of a rule is not covered when you open it by its real path, and neither is a linked worktree made from it: git stores only the real path. Name the real path in the rule.
+- The `origin` of a local clone is a path. It is not followed to the rules of the repository that it was cloned from.
+- A submodule or a nested clone is judged as a repository of its own only when the executor asks for it (#13).

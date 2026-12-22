@@ -22,8 +22,9 @@ pricing = "deepseek"
 protocols = { openai-chat = "", anthropic-messages = "/anthropic" }
 
 # The name of a harness stands for its own login.
-[backends.codex]
-overflow = "refuse" # only when the account has no credits to spend after its limit
+# Without this, a run needs --allow-metered, because it could spend credits.
+# [backends.codex]
+# overflow = "refuse" # only when the account has no credits to spend after its limit
 
 [profiles.daily]
 harness = "deepseek-harness"
@@ -52,6 +53,15 @@ fast-reader = "daily"
 [sandbox.small]
 memory_mb = 4096
 tasks = 256
+
+# Which providers may receive the code. Every rule that matches applies.
+[privacy.work]
+paths = ["~/work"]
+remotes = ["github.com/acme/*"]
+allow = ["openai"]
+
+[privacy.default]
+deny = ["google"]
 
 [[skill_rules]]
 model = "deepseek-*"

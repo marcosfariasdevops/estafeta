@@ -52,7 +52,7 @@ function findConflicts(config: Config): Problem[] {
       if (
         /auth|cookie|key|token|secret|passw|credential/i.test(header) ||
         holdsSecret(text) ||
-        /[\w+/=-]{24,}/.test(text)
+        /[A-Za-z0-9+_=]{24,}/.test(text)
       )
         add(
           `${key}.headers.${header}`,
@@ -99,6 +99,34 @@ function findConflicts(config: Config): Problem[] {
       if (!Object.hasOwn(profiles, fallback))
         add(`${key}.fallbacks[${i}]`, "names a profile that does not exist");
   }
+  const providers = new Set(
+    [
+      "deepseek",
+      ...Object.values(harnesses).flatMap(({ login }) => login?.provider ?? []),
+      ...Object.keys(backends).flatMap(
+        (name) => findService(config, name)?.provider ?? [],
+      ),
+    ].map((name) => name.toLowerCase()),
+  );
+  providers.delete("unknown");
+  for (const [name, rule] of Object.entries(config.privacy ?? {})) {
+    const key = `privacy.${name}`;
+    if (name === "default" && (rule.paths || rule.remotes))
+      add(
+        key,
+        "covers every repository without a rule; remove paths and remotes",
+      );
+    if (name !== "default" && !rule.paths && !rule.remotes)
+      add(key, "matches nothing; add paths or remotes");
+    // a typing error in a name would silently let the code out
+    for (const field of ["allow", "deny"] as const)
+      for (const [i, provider] of (rule[field] ?? []).entries())
+        if (!providers.has(provider.toLowerCase()))
+          add(
+            `${key}.${field}[${i}]`,
+            `"${provider}" is not a provider; known: ${[...providers].sort().join(", ")}`,
+          );
+  }
   problems.push(...cycles(profiles));
   return problems;
 }
@@ -108,7 +136,12 @@ function holdsSecret(text: string): boolean {
   return (
     /(^|[^A-Za-z0-9])(sk[-_]|gsk_|hf_|gh[opsur]_|github_pat_|xox[a-z]-|AIza|AKIA|eyJ)/.test(
       text,
-    ) || /\b(bearer|basic)\s+\S|(key|token|secret|password)=[^\s$]/i.test(text)
+    ) ||
+    /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=(?!\d+([\s&]|$))[^\s$/]/i.test(
+      text,
+    ) ||
+    // without padding, the mix of characters tells it from a word
+    /\b[Bb]asic\s+(?=[A-Za-z+/]*(\d|[a-z][A-Z]))[A-Za-z0-9+/]{8,}/.test(text)
   );
 }
 

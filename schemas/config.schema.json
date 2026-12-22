@@ -80,6 +80,16 @@
       "items": {
         "$ref": "#/$defs/skillRule"
       }
+    },
+    "privacy": {
+      "description": "Which providers may receive the code of which repositories. \"default\" covers the repositories that no other rule matches.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/profileName"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/privacyRule"
+      }
     }
   },
   "$defs": {
@@ -315,7 +325,7 @@
           "items": {
             "description": "the name of an environment variable in capitals, never its value",
             "type": "string",
-            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+            "pattern": "^([A-Z_][A-Z0-9_]{0,127}|(https?|all|no)_proxy|npm_config_[a-z_]{1,100})$"
           }
         },
         "url": {
@@ -444,6 +454,63 @@
         },
         {
           "required": ["active"]
+        }
+      ]
+    },
+    "privacyRule": {
+      "title": "PrivacyRule",
+      "description": "A repository matches when one of its paths or remotes does. Every rule that matches applies.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "paths": {
+          "description": "Globs for directories. A match covers everything below it.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "description": "an absolute path or glob, or one that starts with \"~/\", without \"..\", braces or brackets (\"?\" stands for any character)",
+            "type": "string",
+            "pattern": "^(?!.*/\\.\\.(/|$))(/|~/)[^\\p{Cc}\\p{Zl}\\p{Zp}{}\\[\\]]*$",
+            "maxLength": 4096
+          }
+        },
+        "remotes": {
+          "description": "Globs for remotes, such as \"github.com/acme/*\".",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "description": "a host and a path, such as \"github.com/acme/*\", without a scheme, user, braces or brackets; a host without a dot needs a wildcard, as in \"*/acme/*\"",
+            "type": "string",
+            "pattern": "^(?=[^/]*[.*])[^/:@\\s{}\\[\\]]+(/[^/:\\s{}\\[\\]]+)*$",
+            "maxLength": 500
+          }
+        },
+        "allow": {
+          "description": "Only these providers may receive the code.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        },
+        "deny": {
+          "description": "These providers never receive the code.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "common.schema.json#/$defs/profileName"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["allow"]
+        },
+        {
+          "required": ["deny"]
         }
       ]
     }
