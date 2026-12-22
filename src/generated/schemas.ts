@@ -1418,6 +1418,11 @@ export interface SpanAttributes {
   "estafeta.cost.reported.currency"?: string;
   "estafeta.cost.quota_fraction"?: QuotaWindows1;
   "estafeta.cost.quota_fraction.lower_bound"?: true;
+  /**
+   * On a turn or a model call: the wall clock, which decides the price. It can differ from start_ns, whose clock stops while the machine sleeps.
+   */
+  "estafeta.time.started_at"?: string;
+  "estafeta.time.ended_at"?: string;
 }
 export interface TraceEvent {
   type: "event";

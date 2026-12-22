@@ -201,6 +201,8 @@ test("a price or a condition that the parser does not know is refused", async ()
     { all: [{ utc_hours: { gte } }, { utc_hours: { lt } }] },
   ];
   const cases: [Record<string, string>, RegExp][] = [
+    [go((flash) => (flash.currency = "CNY")), /its own currency/],
+    [go(({ go: plans }) => (plans.discount = 1)), /unknown key discount/],
     [go(({ cost }) => (cost.request = 1)), /unknown key request/],
     [go(({ cost }) => (cost.text.discount = 1)), /unknown key discount/],
     [go(({ cost }) => (cost.text.input.unit = "1K")), /unknown key unit/],
@@ -235,6 +237,7 @@ test("a price or a condition that the parser does not know is refused", async ()
       go((_, { cost }) => (cost.text.output.overrides[0].unit = 1)),
       /unknown key unit/,
     ],
+    [dev((cost) => (cost.currency = "CNY")), /unknown key currency/],
     [dev((cost) => (cost.reasoning = 9)), /reasoning has its own price/],
     [dev((cost) => (cost.multipliers = [])), /unknown key multipliers/],
     [dev((cost) => (cost.tiers[0].tier.type = "output")), /tier by output/],

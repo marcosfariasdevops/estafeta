@@ -62,7 +62,7 @@ Rules:
 - The counts of a turn or a model call that did not end as `ok` are lower bounds, because a harness that stops early can miss tokens or send zeros.
 - When sources overlap, `reported` wins over `backend`, and `backend` over `estimated`. A `backend` number is used only when it can be tied to this run; an account total that other sessions also change cannot.
 - Input includes cache reads and cache writes, and output includes reasoning, as in the OpenTelemetry definitions. Adapters differ, so each adapter's fields are normalized before they are recorded. The spikes record what each adapter means by its fields.
-- A cumulative session count, of tokens or of cost, is turned into a turn count by subtracting the previous value. The previous value of the first turn in a new session is 0. If an earlier turn is unknown, the next one is unknown too.
+- A cumulative session count, of tokens or of cost, is turned into a turn count by subtracting the previous value. The previous value of the first turn in a new session is 0. If an earlier turn is unknown or a lower bound, the next one is unknown.
 - A total is known only when all its parts are. It lists the sources of its parts, and one lower bound makes the total a lower bound.
 
 ### Metrics
@@ -176,7 +176,7 @@ A fallback or a review may use another profile, so a `round` repeats the fields 
 
 ### Price table
 
-Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. The format is in [pricing.md](../pricing.md).
+Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. Turns and model calls have the wall-clock time of their start and end for this. The format is in [pricing.md](../pricing.md).
 
 ## What the spikes must record
 

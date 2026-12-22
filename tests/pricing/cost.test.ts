@@ -159,6 +159,11 @@ test("what is not known about the cache gives a lower bound", () => {
     lower_bound: true,
   });
   assert.deepEqual(cost(known(0), unknown), { value: 0.02, lower_bound: true });
+  // at the price of the input, a write that lasts longer can still cost more
+  assert.deepEqual(cost(known(0), unknown, { ...luna, cache_write: 0.2 }), {
+    value: 0.02,
+    lower_bound: true,
+  });
   // without a price for writes there is nothing to miss
   assert.deepEqual(cost(known(0), unknown, flash), { value: 0.015 });
   assert.equal(cost(known(0), known(5), flash), undefined);
@@ -372,6 +377,47 @@ test("a cancelled turn has a lower bound even when its calls are complete", () =
   });
 });
 
+test("a call that failed makes the cost of a good turn a lower bound", () => {
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session, metered);
+  for (const status of ["error", "ok"] as const) {
+    const call = turn.child("model_call");
+    call.usage(use);
+    call.end(status);
+  }
+  turn.end();
+  // 0.008 of the call that failed, and 0.0116
+  assert.deepEqual(recorder.finish({ status: "succeeded" }).cost?.metered, {
+    value: 0.0196,
+    lower_bound: true,
+  });
+});
+
+test("a turn and its calls have the time that decided the price", () => {
+  const before = Date.now();
+  const recorder = new Recorder({ runId: "clock", context, directory });
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session);
+  turn.child("model_call").end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const timed = readTrace(recorder.file).flatMap((record) =>
+    record.type === "span" && record.attributes["estafeta.time.started_at"]
+      ? [record]
+      : [],
+  );
+  assert.deepEqual(
+    timed.map(({ name }) => name),
+    ["model_call", "turn"],
+  );
+  for (const { attributes } of timed) {
+    const start = Date.parse(attributes["estafeta.time.started_at"] ?? "");
+    const end = Date.parse(attributes["estafeta.time.ended_at"] ?? "");
+    assert.ok(before <= start && start <= end && end <= Date.now());
+  }
+});
+
 test("the wall clock at the turn or the call decides the peak price", () => {
   const pricing = { ...metered, price: { currency: "USD", model: flash } };
   const cost = (from: string, to: string, calls: boolean) => {
@@ -432,6 +478,23 @@ test("a run with prices has the version of its table", () => {
     run([pricing]).summary.context["estafeta.version.prices"];
   assert.equal(version(go), "0123456789ab");
   assert.equal(version(), undefined);
+});
+
+test("a secret does not break a currency", () => {
+  const recorder = new Recorder({
+    runId: "secret",
+    context,
+    directory,
+    secrets: ["USD"],
+  });
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session, metered);
+  turn.usage(use);
+  turn.reportedCost(1, "USD");
+  turn.end();
+  const { cost } = recorder.finish({ status: "succeeded" });
+  assert.equal(cost?.currency, "USD");
+  assert.equal(cost?.reported?.currency, "USD");
 });
 
 test("a reported cost that is malformed is unknown", () => {

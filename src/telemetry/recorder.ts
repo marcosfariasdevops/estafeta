@@ -250,6 +250,7 @@ export class Span {
   readonly #parent: Span | undefined;
   readonly #start: number;
   readonly #wallStart: number;
+  #wallEnd = 0;
   /** When each model call of this turn ran. */
   readonly #callTimes = new Map<string, { start: number; end: number }>();
   #attributes: SpanAttributes = {};
@@ -425,6 +426,13 @@ export class Span {
       cleanCode = "redacted";
     this.closeChildren();
     if (status !== "ok") this.#markPartialUsage();
+    if (this.name === "turn" || this.name === "model_call") {
+      this.#wallEnd = this.#recorder.wallTime();
+      this.set({
+        "estafeta.time.started_at": new Date(this.#wallStart).toISOString(),
+        "estafeta.time.ended_at": new Date(this.#wallEnd).toISOString(),
+      });
+    }
     if (this.name === "turn") {
       this.#measureTurn();
       this.#priceTurn(status === "ok");
@@ -465,7 +473,7 @@ export class Span {
     this.#ended.push(span);
     this.#callTimes.set(child.id, {
       start: child.#wallStart,
-      end: this.#recorder.wallTime(),
+      end: child.#wallEnd,
     });
   }
 
@@ -545,7 +553,7 @@ export class Span {
   #equivalentCost(price: ModelPrice): Amount | undefined {
     const calls = this.#ended.filter(({ name }) => name === "model_call");
     const turn = { id: this.id, attributes: this.#attributes };
-    const now = { start: this.#wallStart, end: this.#recorder.wallTime() };
+    const now = { start: this.#wallStart, end: this.#wallEnd };
     // the calls say more about the size and the time of each request
     const fromCalls = (["input", "output"] as const).every(
       (metric) => usageSpans([turn], () => calls, metric)[0] !== turn,
@@ -585,9 +593,9 @@ function must(schema: string, value: unknown, source = "trace"): void {
   if (problems.length) throw new InputError(source, problems);
 }
 
-/** Fields with a fixed set of values, which cannot hold a secret. */
+/** Fields with a fixed set of values or a strict form, which cannot hold a secret. */
 const fixed =
-  /^(estafeta\.(contract\.kind|billing|session|tool\.kind|permission\.outcome|run\.status|run\.review_outcome|usage\..*\.source)|sha256|mode|delivery)$/;
+  /^(estafeta\.(contract\.kind|time\.(started|ended)_at|cost\.(reported\.)?currency|billing|session|tool\.kind|permission\.outcome|run\.status|run\.review_outcome|usage\..*\.source)|sha256|mode|delivery)$/;
 
 /**
  * A copy without the secrets. The longest goes first, because one can hold

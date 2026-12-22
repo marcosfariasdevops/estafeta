@@ -435,6 +435,15 @@
         },
         "estafeta.cost.quota_fraction.lower_bound": {
           "const": true
+        },
+        "estafeta.time.started_at": {
+          "description": "On a turn or a model call: the wall clock, which decides the price. It can differ from start_ns, whose clock stops while the machine sleeps.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        "estafeta.time.ended_at": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
         }
       },
       "dependentSchemas": {

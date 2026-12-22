@@ -75,9 +75,10 @@ function modelsDev(name: string, text: string): Record<string, ModelPrice> {
   const models = object(object(object(JSON.parse(text))[name]).models);
   const found: Record<string, ModelPrice> = {};
   for (const [id, model] of Object.entries(models)) {
-    const { cost, modalities } = object(model);
+    const { cost, modalities, currency } = object(model);
     if (!cost || !array(object(modalities).output).includes("text")) continue;
     try {
+      if (currency !== undefined) throw new Error("has its own currency");
       found[id] = devModel(object(cost));
     } catch (error) {
       throw new Error(`${id}: ${(error as Error).message}`, { cause: error });
@@ -125,10 +126,11 @@ function rates(cost: Json) {
 function openCodeGo(text: string): Record<string, ModelPrice> {
   const found: Record<string, ModelPrice> = {};
   for (const item of array(object(JSON.parse(text)).data)) {
-    const { id, type, cost, go } = object(item);
+    const { id, type, cost, go, currency } = object(item);
     if (typeof id !== "string") throw new Error("a model without an id");
     if (type !== "chat") continue;
     try {
+      if (currency !== undefined) throw new Error("has its own currency");
       found[id] = goModel(object(cost), object(go));
     } catch (error) {
       throw new Error(`${id}: ${(error as Error).message}`, { cause: error });
@@ -171,7 +173,15 @@ function goModel(cost: Json, go: Json): ModelPrice {
       }),
     }),
   );
-  const limits = go.monthly_usage;
+  const { monthly_usage: limits } = only(
+    go,
+    "monthly_usage",
+    // these say nothing about the price
+    "training",
+    "zdr",
+    "limited_regions",
+    "featured",
+  );
   if (!limits && (base.input > 0 || base.output > 0))
     throw new Error("a price without monthly_usage");
   const [multiplier, ...more] = array(multipliers);
