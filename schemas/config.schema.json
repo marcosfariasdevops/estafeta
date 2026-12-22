@@ -82,7 +82,7 @@
       }
     },
     "privacy": {
-      "description": "Which providers may receive the code of which repositories. \"default\" covers the repositories that no other rule matches.",
+      "description": "Which providers may receive the code of which repositories. \"default\" applies unless another rule covers the whole workspace.",
       "type": "object",
       "propertyNames": {
         "$ref": "common.schema.json#/$defs/profileName"

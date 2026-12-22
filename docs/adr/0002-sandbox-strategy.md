@@ -45,7 +45,7 @@ An `implement` run has the workspace for itself; `locate` runs may share it, bec
 | --- | --- |
 | Harness state | A new directory per run that holds only the login, without its refresh token (ADR 0003). Never the host's. |
 | Home and environment | Private `$HOME`, `~/.gitconfig` masked. ai-jail itself starts with an environment that estafeta builds, because it passes on `USER`, `LOGNAME` and the `XDG_*` variables that it finds. |
-| Network | `--no-network`, plus the host of the backend. Toolchains off, so package registries are closed. A contract that needs a registry must say so. `--allow-host` includes subdomains, so the entry is the exact name of the model host and never a parent domain that also serves storage or pages of other people. |
+| Network | `--no-network`, plus the host of the backend. Toolchains off, so package registries are closed. A registry must be in `allow_hosts` of the user's sandbox policy; a contract cannot add a host. `--allow-host` includes subdomains, so the entry is the exact name of the model host and never a parent domain that also serves storage or pages of other people. |
 | Limits per process | `--rlimit` for file size, open files and CPU time. |
 | Limits for the run | A cgroup, with `systemd-run --user --scope` around ai-jail; see below. |
 | Time | The executor's own timeout ends the jail. The PID namespace ends every process in it. |

@@ -1,6 +1,6 @@
 # Privacy: who may receive your code
 
-A harness sends the code it reads to the provider of its backend. Rules in your configuration say which providers may receive the code of which repositories. estafeta checks them before every session: the first one, a fallback and a review.
+A harness sends the code it reads to the provider of its backend. Rules in your configuration say which providers may receive the code of which repositories. They hold for every session: the first one, a fallback and a review. Nothing runs a session yet: today `estafeta validate` and `estafeta profiles` apply the rules, and the executor (#13) will enforce them.
 
 ```toml
 # ~/.config/estafeta/profiles.toml
@@ -24,7 +24,7 @@ deny = ["google"]
 - A contract with `history = true` is judged as the whole repository, because its session can read the history of every directory. A rule for one directory then does not replace the default.
 - When git cannot read the repository, the run is refused.
 
-A forbidden first or review profile ends the run as `refused`; a forbidden fallback is skipped and recorded. The error names the rule and the file. Neither a contract nor an MCP call can change a rule: they live only in your configuration.
+In a run, a forbidden first or review profile will end it as `refused`, and a forbidden fallback will be skipped and recorded (#13). The error names the rule and the file. Neither a contract nor an MCP call can change a rule: they live only in your configuration.
 
 ## Limits
 

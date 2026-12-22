@@ -250,7 +250,10 @@ test("a rule that could never work is refused", () => {
     { r: { remotes: ["https://github.com/a"], deny: ["openai"] } },
     /without a scheme/,
   );
-  refused({ default: { paths: ["/x"], deny: ["openai"] } }, /every repository/);
+  refused(
+    { default: { paths: ["/x"], deny: ["openai"] } },
+    /no other rule covers/,
+  );
 });
 
 const deny = (rule: object) => ({ r: { ...rule, deny: ["openai"] } });

@@ -315,7 +315,7 @@ export interface Config {
    */
   skill_rules?: SkillRule[];
   /**
-   * Which providers may receive the code of which repositories. "default" covers the repositories that no other rule matches.
+   * Which providers may receive the code of which repositories. "default" applies unless another rule covers the whole workspace.
    */
   privacy?: {
     [k: string]: PrivacyRule;
