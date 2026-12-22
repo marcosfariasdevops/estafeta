@@ -108,6 +108,7 @@ export type PrivacyRule = {
    */
   deny?: string[];
 };
+export type TokenizerName = "o200k_base" | "deepseek" | "characters";
 /**
  * Result of an implement contract.
  */
@@ -196,6 +197,7 @@ export interface Schemas {
   "config.schema.json": Config;
   "contract-implement.schema.json": ImplementContract;
   "contract-locate.schema.json": LocateContract;
+  "estimators.schema.json": EstimatorMap;
   "prices.schema.json": Prices;
   "result-implement.schema.json": ImplementResult;
   "result-locate.schema.json": LocateResult;
@@ -668,6 +670,28 @@ export interface LocateContract {
    * Most locations to return.
    */
   max_results?: number;
+}
+/**
+ * Which tokenizer estimates the tokens of a model, pricing/estimators.toml.
+ */
+export interface EstimatorMap {
+  /**
+   * @minItems 1
+   */
+  estimators: EstimatorEntry[];
+}
+export interface EstimatorEntry {
+  /**
+   * How the model ids start. An empty text matches every model.
+   *
+   * @minItems 1
+   */
+  prefixes: string[];
+  tokenizer: TokenizerName;
+  /**
+   * Tokens of the model per token of the tokenizer.
+   */
+  factor?: number;
 }
 /**
  * The price table, pricing/prices.toml. Prices are per million tokens.
