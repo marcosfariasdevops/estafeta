@@ -5,13 +5,13 @@
  */
 export type Harness = "opencode" | "codex" | "claude" | "antigravity" | "deepseek-harness";
 /**
- * What the plan does after its limit. Only "refuse" runs without the caller's authorization. Left out, it is "unknown".
- */
-export type Overflow = "refuse" | "metered" | "unknown";
-/**
  * How the service charges.
  */
 export type Billing = "free" | "flat" | "metered";
+/**
+ * What the plan does after its limit. Only "refuse" runs without the caller's authorization. Left out, it is "unknown".
+ */
+export type Overflow = "refuse" | "metered" | "unknown";
 /**
  * Either a command that runs in the jail, or a URL.
  */
@@ -167,11 +167,103 @@ export type Observations = Observation[];
 export type ReviewOutcome = "approve" | "changes" | "unclear" | "skipped" | "not_run";
 
 export interface Schemas {
+  "cli-profiles.schema.json": ProfileList;
+  "cli-validate.schema.json": ValidationReport;
   "config.schema.json": Config;
   "contract-implement.schema.json": ImplementContract;
   "contract-locate.schema.json": LocateContract;
   "result-implement.schema.json": ImplementResult;
   "result-locate.schema.json": LocateResult;
+}
+/**
+ * Output of estafeta profiles --json.
+ */
+export interface ProfileList {
+  /**
+   * Version of the format.
+   */
+  version: 1;
+  /**
+   * The configuration file.
+   */
+  config: string;
+  profiles: ProfileEntry[];
+}
+export interface ProfileEntry {
+  name: string;
+  /**
+   * Other names a contract can use.
+   */
+  tiers: string[];
+  harness: Harness;
+  model: string;
+  effort?: string;
+  backend: string;
+  /**
+   * Who receives the code.
+   */
+  provider: string;
+  billing: Billing;
+  overflow?: Overflow;
+  /**
+   * Whether a run needs the caller to allow spending money.
+   */
+  needs_authorization: boolean;
+  /**
+   * Per kind of session.
+   */
+  skills: {
+    locate: SessionSkills;
+    implement: SessionSkills;
+    review: SessionSkills;
+  };
+  mcp: string[];
+  sandbox: string;
+  /**
+   * What is tried next, in order.
+   */
+  fallbacks: string[];
+  /**
+   * The privacy rule that keeps this profile away from the current directory. Absent when it may run.
+   */
+  forbidden_here?: string;
+}
+export interface SessionSkills {
+  available: string[];
+  active: string[];
+}
+/**
+ * Output of estafeta validate --json.
+ */
+export interface ValidationReport {
+  /**
+   * Version of the format.
+   */
+  version: 1;
+  valid: boolean;
+  /**
+   * The configuration first, then the contracts.
+   */
+  files: FileReport[];
+}
+export interface FileReport {
+  file: string;
+  /**
+   * Whether the file has no problem. When the configuration is not valid, a contract is checked only by itself, and a warning says so.
+   */
+  valid: boolean;
+  problems: FileProblem[];
+  /**
+   * What is probably a mistake. It does not make the file invalid.
+   */
+  warnings: FileProblem[];
+}
+export interface FileProblem {
+  /**
+   * Empty when the problem is about the whole file.
+   */
+  key: string;
+  message: string;
 }
 /**
  * The user's configuration, read from $XDG_CONFIG_HOME/estafeta/profiles.toml.

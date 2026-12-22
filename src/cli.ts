@@ -1,11 +1,19 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { formatProfiles, listProfiles } from "./commands/profiles.ts";
+import { validate } from "./commands/validate.ts";
+import { InputError, oneLine } from "./validation.ts";
 
-const HELP = `Usage: estafeta [options]
+const HELP = `Usage: estafeta [options] <command>
 
 Hands scoped contracts to coding agents and returns verified results.
 
+Commands:
+  validate [<contract>...]  Check the configuration and these contracts
+  profiles                  List the profiles, and how each one is billed
+
 Options:
+      --json     Print the result of a command as JSON
   -h, --help     Show this help
   -V, --version  Show the version
 `;
@@ -18,24 +26,84 @@ function version(): string {
   return (JSON.parse(manifest) as { version: string }).version;
 }
 
-/** Runs the CLI and returns its exit code: 0 on success, 2 on a usage error. */
+const print = (text: string) => process.stdout.write(text);
+/** JSON.stringify leaves some characters that a terminal can act on. */
+const printJson = (value: unknown) =>
+  print(
+    `${JSON.stringify(value, null, 2).replace(
+      /[\p{Zl}\p{Zp}\p{Cf}\x7f-\x9f]/gu,
+      (found) =>
+        found
+          .split("")
+          .map((unit) => unit.charCodeAt(0).toString(16).padStart(4, "0"))
+          .map((code) => `\\u${code}`)
+          .join(""),
+    )}\n`,
+  );
+const printError = (...parts: string[]) =>
+  process.stderr.write(`${oneLine(parts.filter(Boolean).join(": "))}\n`);
+function fail(reason: string): number {
+  printError("estafeta", reason);
+  return 2;
+}
+
+function runValidate(contracts: string[], json: boolean): number {
+  const report = validate(contracts);
+  if (json) printJson(report);
+  else
+    for (const { file, valid, problems, warnings } of report.files) {
+      // without a configuration, nobody knows whether a contract can run
+      if (valid && report.files[0]?.valid) print(`${oneLine(file)}: valid\n`);
+      for (const { key, message } of warnings)
+        printError(file, "warning", key, message);
+      for (const { key, message } of problems) printError(file, key, message);
+    }
+  return report.valid ? 0 : 2;
+}
+
+function runProfiles(rest: string[], json: boolean): number {
+  if (rest.length) return fail(`profiles takes no argument: ${rest[0]}`);
+  const list = listProfiles();
+  if (json) printJson(list);
+  else print(formatProfiles(list));
+  return 0;
+}
+
+/** Runs the CLI and returns its exit code: 0 on success, 2 on a wrong input. */
 export function main(args: string[]): number {
-  let options: { help?: boolean; version?: boolean };
   try {
-    options = parseArgs({
+    const { values, positionals } = parseArgs({
       args,
+      allowPositionals: true,
       options: {
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "V" },
+        json: { type: "boolean", default: false },
       },
-    }).values;
+    });
+    const [command, ...rest] = positionals;
+    if (values.help || (!command && !values.version)) {
+      print(HELP);
+      return 0;
+    }
+    if (values.version) {
+      print(`${version()}\n`);
+      return 0;
+    }
+    switch (command) {
+      case "validate":
+        return runValidate(rest, values.json);
+      case "profiles":
+        return runProfiles(rest, values.json);
+      default:
+        return fail(`unknown command: ${command}; see estafeta --help`);
+    }
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`estafeta: ${reason}\n`);
-    return 2;
+    if (error instanceof InputError) {
+      for (const { key, message } of error.problems)
+        printError(error.source, key, message);
+      return 2;
+    }
+    return fail(error instanceof Error ? error.message : String(error));
   }
-  process.stdout.write(
-    options.version && !options.help ? `${version()}\n` : HELP,
-  );
-  return 0;
 }

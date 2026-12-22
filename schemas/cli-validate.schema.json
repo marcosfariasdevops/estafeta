@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/cli-validate.schema.json",
+  "title": "ValidationReport",
+  "description": "Output of estafeta validate --json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "valid", "files"],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "valid": {
+      "type": "boolean"
+    },
+    "files": {
+      "description": "The configuration first, then the contracts.",
+      "type": "array",
+      "items": {
+        "title": "FileReport",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "valid", "problems", "warnings"],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "Whether the file has no problem. When the configuration is not valid, a contract is checked only by itself, and a warning says so."
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/problem"
+            }
+          },
+          "warnings": {
+            "description": "What is probably a mistake. It does not make the file invalid.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/problem"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "problem": {
+      "title": "FileProblem",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "message"],
+      "properties": {
+        "key": {
+          "description": "Empty when the problem is about the whole file.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

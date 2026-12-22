@@ -7,6 +7,16 @@ export interface Problem {
   message: string;
 }
 
+/** Text from outside as one line that cannot control a terminal. */
+export function oneLine(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(" ")
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
+}
+
 /** An input that estafeta refuses. The message has one line per problem. */
 export class InputError extends Error {
   override name = "InputError";

@@ -11,7 +11,13 @@ export function loadConfig(file = configFile()): Config {
 
 /** Checks a configuration and returns a copy with its defaults. Throws an InputError. */
 export function validateConfig(value: unknown, source = "config"): Config {
-  const copy = structuredClone(value);
+  let copy: unknown;
+  try {
+    copy = structuredClone(value);
+  } catch {
+    const message = "is nested too deeply, or holds more than plain data";
+    throw new InputError(source, [{ key: "", message }]);
+  }
   const problems = check("config", copy, { trusted: true });
   if (!problems.length) problems.push(...findConflicts(copy as Config));
   if (problems.length) throw new InputError(source, problems);
@@ -140,8 +146,14 @@ function holdsSecret(text: string): boolean {
     /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=(?!\d+([\s&]|$))[^\s$/]/i.test(
       text,
     ) ||
-    // without padding, the mix of characters tells it from a word
-    /\b[Bb]asic\s+(?=[A-Za-z+/]*(\d|[a-z][A-Z]))[A-Za-z0-9+/]{8,}/.test(text)
+    // any value but a variable, with or without a scheme in front
+    /\bauthorization["']?\s*:\s*(?!["']?(\w+\s+)?\$)\S/i.test(text) ||
+    // the login of HTTP is "user:password" in base64
+    [...text.matchAll(/\bbasic\s+([\w+/-]+)/gi)].some(([, login = ""]) =>
+      /^[\x20-\x7e]*:[\x20-\x7e]*$/.test(
+        Buffer.from(login, "base64").toString("latin1"),
+      ),
+    )
   );
 }
 

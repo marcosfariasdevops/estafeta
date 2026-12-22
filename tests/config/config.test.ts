@@ -261,11 +261,23 @@ test("an ordinary MCP server is not mistaken for a secret", () => {
       "--ssh-key=/path",
       "Authorization: Bearer $AUTH_TOKEN",
       "a basic server",
+      "basic JavaScript tools",
+      "basic examples/v2",
+      '{"Authorization":"$LOGIN"}',
     ],
     env: ["DOCS_TOKEN", "https_proxy", "npm_config_registry"],
   };
   assert.deepEqual(problems({ mcp: { files: server } }), []);
-  for (const arg of ["--api-key=4aaa", "--token=1234:AA", "Basic aaaaBBBB"])
+  const login = Buffer.from("user:pass").toString("base64");
+  for (const arg of [
+    "--api-key=4aaa",
+    "--token=1234:AA",
+    "Authorization: Basic aaaaBBBB",
+    "Authorization: aaaa",
+    '{"Authorization":"Basic aaaaBBBB"}',
+    `Authorization=Basic ${login}`,
+    `basic ${login}`,
+  ])
     refused(
       { mcp: { a: { command: "x", args: [arg] } } },
       "mcp.a.args[0]",
