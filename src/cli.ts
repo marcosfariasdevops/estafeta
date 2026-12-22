@@ -38,8 +38,10 @@ function runValidate(contracts: string[], json: boolean): number {
   const report = validate(contracts);
   if (json) printJson(report);
   else
-    for (const { file, valid, problems } of report.files) {
+    for (const { file, valid, problems, warnings } of report.files) {
       if (valid) print(`${file}: valid\n`);
+      for (const { key, message } of warnings)
+        process.stderr.write(`${file}: warning: ${key}: ${message}\n`);
       for (const { key, message } of problems)
         process.stderr.write(
           `${[file, key, message].filter(Boolean).join(": ")}\n`,

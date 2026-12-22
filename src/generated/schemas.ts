@@ -250,6 +250,10 @@ export interface FileReport {
   file: string;
   valid: boolean;
   problems: FileProblem[];
+  /**
+   * What is probably a mistake. It does not make the file invalid.
+   */
+  warnings: FileProblem[];
 }
 export interface FileProblem {
   /**

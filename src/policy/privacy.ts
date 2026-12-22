@@ -5,6 +5,7 @@ import { dirname, join, normalize, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
 import { configFile, followLinks } from "../paths.ts";
+import type { Problem } from "../validation.ts";
 
 /** What privacy rules match on. */
 export interface Repository {
@@ -232,11 +233,29 @@ const coversRemote = (rule: Rule, remote: string) =>
 
 const globs = (rule: Rule) => (rule.paths ?? []).flatMap(canonical);
 
+/** The rule paths that do not exist up to their first wildcard: probably typing errors. */
+export function missingPaths({ privacy = {} }: Config): Problem[] {
+  return Object.entries(privacy).flatMap(([name, { paths = [] }]) =>
+    paths.flatMap((glob, i) => {
+      const start = beforeGlob(expand(glob));
+      return existsSync(start)
+        ? []
+        : [
+            {
+              key: `privacy.${name}.paths[${i}]`,
+              message: `${start} does not exist, so the rule protects nothing there`,
+            },
+          ];
+    }),
+  );
+}
+
+const expand = (glob: string) =>
+  normalize(glob.startsWith("~/") ? join(homedir(), glob.slice(2)) : glob);
+
 /** A path glob as written and with the symlinks of its fixed part resolved. */
 function canonical(glob: string): string[] {
-  const full = normalize(
-    glob.startsWith("~/") ? join(homedir(), glob.slice(2)) : glob,
-  );
+  const full = expand(glob);
   const clean = full.length > 1 ? full.replace(/\/+$/, "") : full;
   const start = beforeGlob(clean);
   if (!existsSync(start)) return [clean];

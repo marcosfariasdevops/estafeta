@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -89,6 +90,35 @@ test("validate applies the privacy rules of the workspace", () => {
     run.stderr,
     /: profile: .*sends code to opencode.*privacy\.work/,
   );
+});
+
+test("validate judges a workspace by the link that leads to it", () => {
+  mkdirSync(join(dir, "disk"));
+  symlinkSync(join(dir, "disk"), join(dir, "work", "linked"));
+  const cwd = `cwd = "${join(dir, "work", "linked")}"`;
+  const file = contract("link.toml", `profile = "daily"\n${cwd}`, "locate");
+  const run = estafeta(["validate", file]);
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /privacy\.work/);
+});
+
+test("validate warns about a rule for a path that does not exist", () => {
+  const file = join(dir, "typo.toml");
+  writeFileSync(
+    file,
+    'version = 1\n[privacy.a]\npaths = ["~/work/*", "~/wrok/*"]\ndeny = ["openai"]\n',
+  );
+  const env = { ESTAFETA_CONFIG: file };
+  const run = estafeta(["validate"], { env });
+  assert.equal(run.status, 0);
+  assert.equal(run.stdout, `${file}: valid\n`);
+  assert.match(
+    run.stderr,
+    /: warning: privacy\.a\.paths\[1\]: .*\/wrok does not/,
+  );
+  const json = JSON.parse(estafeta(["validate", "--json"], { env }).stdout);
+  assert.deepEqual(check("cli-validate", json, { trusted: true }), []);
+  assert.equal(json.files[0].warnings.length, 1);
 });
 
 test("validate reports a missing or broken configuration", () => {

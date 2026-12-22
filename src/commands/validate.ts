@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { resolveProfile } from "../config/resolve.ts";
@@ -9,17 +8,23 @@ import type {
   ValidationReport,
 } from "../generated/schemas.ts";
 import { configFile } from "../paths.ts";
-import { findRepository, refuseSession } from "../policy/privacy.ts";
+import {
+  findRepository,
+  missingPaths,
+  refuseSession,
+} from "../policy/privacy.ts";
 import { InputError, type Problem } from "../validation.ts";
 
 /** Checks the user's configuration and these contracts. */
 export function validate(contracts: string[]): ValidationReport {
   let config: Config | undefined;
+  const own = report(configFile(), (file) => {
+    config = loadConfig(file);
+    return [];
+  });
+  if (config) own.warnings = missingPaths(config);
   const files = [
-    report(configFile(), (file) => {
-      config = loadConfig(file);
-      return [];
-    }),
+    own,
     ...contracts.map((file) =>
       report(resolve(file), (path) => {
         const contract = loadContract(path);
@@ -38,7 +43,7 @@ function report(file: string, read: (file: string) => Problem[]): FileReport {
     if (!(error instanceof InputError)) throw error;
     problems = error.problems;
   }
-  return { file, valid: !problems.length, problems };
+  return { file, valid: !problems.length, problems, warnings: [] };
 }
 
 /** What would make estafeta refuse the contract before any session opens. */
@@ -58,7 +63,7 @@ function checkAgainst(config: Config, contract: Contract): Problem[] {
 
   let repository: ReturnType<typeof findRepository> | undefined;
   try {
-    repository = findRepository(realpathSync(contract.cwd));
+    repository = findRepository(contract.cwd);
   } catch (error) {
     problems.push({ key: "cwd", message: (error as Error).message });
   }

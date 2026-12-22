@@ -22,7 +22,7 @@ estafeta validate fix-retries.toml  # and a contract, with its profiles and the 
 estafeta profiles                   # who can do the work, and how it is billed
 ```
 
-`validate` prints one line per problem and exits with 2 when there is one. Both commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json) and [`cli-profiles`](schemas/cli-profiles.schema.json). Examples of contracts: [`examples/`](examples/).
+`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. Both commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json) and [`cli-profiles`](schemas/cli-profiles.schema.json). Examples of contracts: [`examples/`](examples/).
 
 ## Requirements
 

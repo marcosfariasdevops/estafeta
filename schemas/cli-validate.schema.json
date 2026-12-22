@@ -20,7 +20,7 @@
         "title": "FileReport",
         "type": "object",
         "additionalProperties": false,
-        "required": ["file", "valid", "problems"],
+        "required": ["file", "valid", "problems", "warnings"],
         "properties": {
           "file": {
             "type": "string"
@@ -31,21 +31,33 @@
           "problems": {
             "type": "array",
             "items": {
-              "title": "FileProblem",
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["key", "message"],
-              "properties": {
-                "key": {
-                  "description": "Empty when the problem is about the whole file.",
-                  "type": "string"
-                },
-                "message": {
-                  "type": "string"
-                }
-              }
+              "$ref": "#/$defs/problem"
+            }
+          },
+          "warnings": {
+            "description": "What is probably a mistake. It does not make the file invalid.",
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/problem"
             }
           }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "problem": {
+      "title": "FileProblem",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "message"],
+      "properties": {
+        "key": {
+          "description": "Empty when the problem is about the whole file.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
         }
       }
     }
