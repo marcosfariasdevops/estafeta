@@ -52,7 +52,7 @@ function findConflicts(config: Config): Problem[] {
       if (
         /auth|cookie|key|token|secret|passw|credential/i.test(header) ||
         holdsSecret(text) ||
-        /[\w+/=-]{24,}/.test(text)
+        /[A-Za-z0-9+_=]{24,}/.test(text)
       )
         add(
           `${key}.headers.${header}`,
@@ -134,7 +134,10 @@ function holdsSecret(text: string): boolean {
   return (
     /(^|[^A-Za-z0-9])(sk[-_]|gsk_|hf_|gh[opsur]_|github_pat_|xox[a-z]-|AIza|AKIA|eyJ)/.test(
       text,
-    ) || /\b(bearer|basic)\s+\S|(key|token|secret|password)=[^\s$]/i.test(text)
+    ) ||
+    /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=[^\s$/\d]/i.test(
+      text,
+    )
   );
 }
 

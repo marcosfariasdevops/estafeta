@@ -325,7 +325,7 @@
           "items": {
             "description": "the name of an environment variable in capitals, never its value",
             "type": "string",
-            "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"
+            "pattern": "^([A-Z_][A-Z0-9_]{0,127}|(https?|all|no)_proxy|npm_config_[a-z_]{1,100})$"
           }
         },
         "url": {

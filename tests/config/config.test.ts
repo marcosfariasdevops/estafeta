@@ -239,14 +239,30 @@ test("a header that carries a login is refused", () => {
   assert.match(header("User-Agent", "Bearer abc").join(), /like a secret/);
   assert.match(header("x-id", "0123456789abcdef01234567").join(), /secret/);
   assert.deepEqual(header("User-Agent", "estafeta/1.0"), []);
+  assert.deepEqual(
+    header("anthropic-beta", "interleaved-thinking-2025-05-14"),
+    [],
+  );
+  assert.deepEqual(
+    header("HTTP-Referer", "https://example.com/some/long/path/of/a/page"),
+    [],
+  );
   assert.deepEqual(header("x-opencode-session", "{run_id}"), []);
 });
 
 test("an ordinary MCP server is not mistaken for a secret", () => {
   const server = {
     command: "npx",
-    args: ["-y", "@modelcontextprotocol/server-filesystem", "--task-id", "a"],
-    env: ["DOCS_TOKEN"],
+    args: [
+      "-y",
+      "@modelcontextprotocol/server-filesystem",
+      "--task-id",
+      "--max-token=100",
+      "--ssh-key=/path",
+      "Authorization: Bearer $AUTH_TOKEN",
+      "a basic server",
+    ],
+    env: ["DOCS_TOKEN", "https_proxy", "npm_config_registry"],
   };
   assert.deepEqual(problems({ mcp: { files: server } }), []);
 });

@@ -23,18 +23,24 @@ export function configFile(): string {
   return file;
 }
 
-/** Every directory that holds configuration, also behind a symlink. */
-export function configDirs(): string[] {
+/**
+ * Where the configuration is: its directory, the default one, and what they
+ * link to. Of a linked file only the file counts, because it can lie in a
+ * repository of dotfiles.
+ */
+export function configPaths(): string[] {
   const file = configFile();
-  const dirs = [configDir(), dirname(file)];
+  const paths = [configDir(), dirname(file)];
   for (const path of [file, configDir()])
     try {
-      const real = realpathSync(path);
-      dirs.push(path === file ? dirname(real) : real);
+      paths.push(realpathSync(path));
     } catch {
       // it does not exist
     }
-  return [...new Set(dirs)];
+  // a file inside one of the directories needs no entry of its own
+  return [...new Set(paths)].filter(
+    (path) => !paths.some((other) => path.startsWith(`${other}/`)),
+  );
 }
 
 /** Where estafeta keeps the ledger, traces and locks. */

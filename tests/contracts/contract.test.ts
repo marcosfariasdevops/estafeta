@@ -263,6 +263,19 @@ test("the default and the real directory of the configuration are protected", ()
       own,
       dir,
     );
+    // hiding the file is enough: the rest of the repository stays usable
+    assert.deepEqual(
+      problems(
+        {
+          ...locate,
+          read: ["dotfiles"],
+          targets: ["dotfiles"],
+          deny: ["dotfiles/profiles.toml"],
+        },
+        dir,
+      ),
+      [],
+    );
     process.env.ESTAFETA_CONFIG = "/other/profiles.toml";
     refused(
       { ...locate, read: ["config"], targets: ["config"] },
