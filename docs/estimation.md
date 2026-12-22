@@ -8,13 +8,14 @@ When a harness does not report the tokens of a turn, `estimateUsage` counts the 
 | --- | --- |
 | Input | the prompt and what the tools returned, once |
 | Output | the answer, what the model wrote to call its tools, and the reasoning |
-| Reasoning | the thought chunks, only from a harness that sends them; today that is OpenCode |
+| Reasoning | the thought chunks, only from a harness and model that were seen to send them; today that is DeepSeek V4.1 Flash on OpenCode |
 | Cache | never estimated |
 
 - A count that the harness reported stays, and only the others are filled in. The trace has the source next to each one.
 - The estimated input is always a **lower bound**: the system prompt, the tool definitions and the repeated conversation are hidden. For a run with tools this is most of the input.
-- The estimated output is a lower bound when the harness neither sends nor reports its reasoning.
-- A cost from these counts is a lower bound too ([pricing.md](pricing.md)).
+- When the model calls of a turn reported a count, it is used. If only some did, the estimate is at least their sum.
+- The estimated output is a lower bound when the reasoning is neither reported nor visible. That includes a turn that sent no thought: nobody knows whether there was none.
+- A cost from a lower bound is one too. A cost from any other estimate has no mark, so look at the sources of the tokens ([pricing.md](pricing.md)).
 - At most 400,000 characters of each count are read, because the text comes from the jail. A longer text gives a lower bound.
 
 "Lower bound" describes what is hidden. The count of the visible text has an error in both directions, up to the percentages of the spike.

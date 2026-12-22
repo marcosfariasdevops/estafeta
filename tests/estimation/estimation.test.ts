@@ -146,6 +146,7 @@ async function run(
   text: TurnText,
   harness: Harness = "codex",
   model = "gpt-5.6-luna",
+  calls: Counts[] = [],
 ) {
   const recorder = new Recorder({
     runId: `estimate-${++runs}`,
@@ -170,6 +171,11 @@ async function run(
     mayOverflow: false,
     price: { currency: "USD", model: { input: 1, output: 1, cache_read: 0.5 } },
   });
+  for (const call of calls) {
+    const span = turn.child("model_call");
+    span.usage(call);
+    span.end();
+  }
   turn.usage(counts);
   await estimateUsage(turn, { harness, model }, text);
   turn.end();
@@ -258,4 +264,109 @@ test("the text of tools and the reasoning count", async () => {
   const cut = await run({}, long, "opencode", model);
   assert.equal(cut.usage?.output.lower_bound, true);
   assert.equal(cut.usage?.reasoning?.lower_bound, undefined);
+});
+
+test("without a thought, or for a model not measured, reasoning is unknown", async () => {
+  const flash = "opencode-go/deepseek-v4.1-flash";
+  const haiku = "opencode-go/claude-haiku-5-5";
+  const thoughts = "Where?";
+  for (const [harness, model, seen] of [
+    ["opencode", flash, ""],
+    ["opencode", haiku, thoughts],
+    ["claude", flash, thoughts],
+    ["antigravity", flash, thoughts],
+    ["deepseek-harness", flash, thoughts],
+  ] as [Harness, string, string][]) {
+    const counts = { input: reported(9) };
+    const { usage, cost } = await run(
+      counts,
+      { ...text, thoughts: seen },
+      harness,
+      model,
+    );
+    assert.deepEqual(usage?.reasoning, { sources: ["unknown"] });
+    assert.equal(usage?.output.lower_bound, true, `${harness} ${model}`);
+    assert.equal(cost?.metered?.lower_bound, true);
+  }
+});
+
+test("an estimate never hides what the model calls reported", async () => {
+  const call = { input: reported(6000), output: reported(900) };
+  const turn = (calls: Counts[]) =>
+    run({}, text, "deepseek-harness", "deepseek-v4.1-flash", calls);
+  const complete = await turn([call, call]);
+  assert.deepEqual(complete.usage?.input, {
+    value: 12000,
+    sources: ["reported"],
+  });
+  assert.deepEqual(complete.usage?.output, {
+    value: 1800,
+    sources: ["reported"],
+  });
+  assert.doesNotMatch(complete.trace, /estimator/);
+  // the last call was stopped before it reported
+  const { usage } = await turn([call, call, {}]);
+  assert.deepEqual(usage?.input, {
+    value: 12000,
+    sources: ["estimated"],
+    lower_bound: true,
+  });
+  assert.deepEqual(usage?.output, {
+    value: 1800,
+    sources: ["estimated"],
+    lower_bound: true,
+  });
+});
+
+test("the counts agree with each other", async () => {
+  const flash = "opencode-go/deepseek-v4.1-flash";
+  const cached = await run({ cache_read: reported(5000) }, text);
+  assert.equal(cached.usage?.input.value, 5000);
+  const thoughts = "word ".repeat(100);
+  const small = await run(
+    { output: reported(5) },
+    { ...text, thoughts },
+    "opencode",
+    flash,
+  );
+  assert.equal(small.usage?.reasoning?.value, 5);
+});
+
+test("the mark of cut thoughts and of a partial count stays", async () => {
+  const flash = "opencode-go/deepseek-v4.1-flash";
+  const long = { ...text, thoughts: "a ".repeat(maxCounted) };
+  const cut = await run({}, long, "opencode", flash);
+  assert.equal(cut.usage?.reasoning?.lower_bound, true);
+  assert.equal(cut.usage?.output.lower_bound, true);
+  const partial = await run(
+    { reasoning: { ...reported(7), lowerBound: true } },
+    { ...text, thoughts: "Where?" },
+    "opencode",
+    flash,
+  );
+  assert.equal(partial.usage?.output.lower_bound, true);
+});
+
+test("any number and size of tool texts is counted in a short time", async () => {
+  const flash = "deepseek-v4.1-flash";
+  const many = Array.from({ length: 200_000 }, () => "x");
+  const big = Array.from({ length: 600 }, () => "b".repeat(1_000_000));
+  const slow = "a's ".repeat(maxCounted / 4);
+  const start = performance.now();
+  for (const toolOutputs of [many, big, [slow]]) {
+    const all = { ...text, toolInputs: toolOutputs, toolOutputs };
+    const { usage } = await run({}, all, "deepseek-harness", flash);
+    assert.ok(usage?.input.value);
+    assert.equal(usage.output.lower_bound, true);
+  }
+  assert.ok(performance.now() - start < 15_000);
+});
+
+test("many different words do not make the next count slow", async () => {
+  const { count } = await estimatorFor("deepseek-v4.1-flash");
+  count(Array.from({ length: 60_000 }, (_, i) => i.toString(36)).join(" "));
+  const start = performance.now();
+  count("a's ".repeat(maxCounted / 4));
+  // about 0.2 s, and 3 s with a full cache
+  assert.ok(performance.now() - start < 1500);
 });

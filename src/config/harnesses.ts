@@ -6,8 +6,8 @@ import type { Billing, Harness, Protocols } from "../generated/schemas.ts";
 export type Protocol = keyof Protocols;
 
 interface HarnessFacts {
-  /** Whether it sends the reasoning as text during a turn (docs/spikes/token-estimation.md). */
-  streamsReasoning?: true;
+  /** The models whose reasoning it was seen to send as text (docs/spikes/token-estimation.md). */
+  streamsReasoning?: RegExp;
   /** The protocols it can use with a backend, best first. */
   protocols: Protocol[];
   /** Its own login: who receives the code, where the login is and how it is billed. */
@@ -21,7 +21,7 @@ interface HarnessFacts {
 /** What estafeta knows about each harness (ADR 0003). */
 export const harnesses: Record<Harness, HarnessFacts> = {
   opencode: {
-    streamsReasoning: true,
+    streamsReasoning: /^(opencode-go\/)?deepseek-v4\.1-flash$/,
     protocols: [],
     login: {
       provider: "opencode",

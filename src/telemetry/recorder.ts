@@ -374,9 +374,27 @@ export class Span {
     this.#estimators = estimators;
   }
 
-  /** What this turn or model call knows of a token count so far. */
-  tokens(metric: Metric): TokenCount {
-    return totalTokens([{ id: this.id, attributes: this.#attributes }], metric);
+  /**
+   * What this turn or model call knows of a token count so far, with its model
+   * calls. `atLeast` adds up what is known, also when the total is not.
+   */
+  tokens(metric: Metric): TokenCount & { atLeast: number } {
+    const own = { id: this.id, attributes: this.#attributes };
+    const calls = [
+      ...this.#ended.filter(({ name }) => name === "model_call"),
+      ...[...this.#open]
+        .filter(({ name }) => name === "model_call")
+        .map((call) => ({ id: call.id, attributes: call.#attributes })),
+    ];
+    const count = totalTokens(
+      usageSpans([own], () => calls, metric),
+      metric,
+    );
+    const known = calls.reduce(
+      (sum, call) => sum + (totalTokens([call], metric).value ?? 0),
+      0,
+    );
+    return { ...count, atLeast: Math.max(count.value ?? 0, known) };
   }
 
   /** The cost that the agent reports for this turn. It is kept, and never used as the cost. */

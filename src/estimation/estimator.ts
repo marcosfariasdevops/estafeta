@@ -41,8 +41,12 @@ const tokenizers: Record<TokenizerName, () => Promise<Tokenizer>> = {
     );
     return {
       version: "v4.1-flash-1214",
-      count: (text) =>
-        tokenizer.encode(text, { add_special_tokens: false }).ids.length,
+      count: (text) => {
+        // a full cache makes it many times slower
+        const model = tokenizer.model as { clear_cache?(): void } | null;
+        model?.clear_cache?.();
+        return tokenizer.encode(text, { add_special_tokens: false }).ids.length;
+      },
     };
   },
   async characters() {
@@ -70,8 +74,13 @@ export async function estimatorFor(model: string): Promise<Estimator> {
   );
   if (!entry) throw new Error("the last estimator must match every model");
   const { tokenizer, factor = 1 } = entry;
-  const loading = loaded.get(tokenizer) ?? tokenizers[tokenizer]();
-  loaded.set(tokenizer, loading);
+  let loading = loaded.get(tokenizer);
+  if (!loading) {
+    loading = tokenizers[tokenizer]();
+    loaded.set(tokenizer, loading);
+    // the next call tries again
+    loading.catch(() => loaded.delete(tokenizer));
+  }
   const { version, count } = await loading;
   return {
     name: `${tokenizer} (${version})${factor === 1 ? "" : ` × ${factor}`}`,
