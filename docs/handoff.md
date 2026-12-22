@@ -48,7 +48,7 @@ The locate benchmark can proceed alongside implement.
 - A trial runs variants (profile plus effort or skill overrides) of one contract from the same commit, in separate clones. The person adopts one result. Trials never start by themselves, and small samples are reported as `insufficient`.
 - Publishing evidence needs explicit consent and includes only allowed metrics and categories. The site ranks results by group and keeps repeatable `bench` results apart from `field` results.
 
-Later milestones, not published yet. Milestone 2 has answered what they depend on ([ADR 0002](adr/0002-sandbox-strategy.md), [ADR 0003](adr/0003-backends-and-billing.md)):
+Later milestones, not published yet. Milestone 2 is done, so they can be planned; its answers are in the ADRs and in `docs/spikes/`:
 
 - **MCP delivery and guidance pack**: per-run MCP for every harness (acpx `mcpServers`), plus a pack of skills, MCP config and rules that teaches each orchestrator to use estafeta. Consider [rulesync](https://github.com/dyoshikawa/rulesync) for rendering it.
 - **Security layer and upstream**: estafeta's layer from ADR 0002 and the ai-jail pull requests.
