@@ -43,6 +43,8 @@ Use the OpenTelemetry GenAI name where one exists, and `estafeta.*` otherwise. T
 
 OTLP export is out of scope. It stays possible because the span fields and the names map one to one.
 
+A `turn` names its session in `estafeta.session`, and a span with an estimated count names the estimator in `estafeta.usage.estimator`. The answer to a `permission_request` is in `estafeta.permission.outcome`. A `tool_call` and a `permission_request` have the kind of the tool in `estafeta.tool.kind`.
+
 ### Usage sources
 
 Every token count has a source:
@@ -59,9 +61,10 @@ Rules:
 - A number without a source is rejected.
 - The source is stored next to the number, for example `gen_ai.usage.input_tokens` and `estafeta.usage.input_tokens.source`.
 - An estimated input count is a **lower bound**, because the harness adds a system prompt, tool definitions and repeated context that estafeta cannot see. An estimated output count is a lower bound too when the harness does not stream the reasoning. Anything derived from a lower bound carries the same mark.
+- The counts of a turn or a model call that did not end as `ok` are lower bounds, because a harness that stops early can miss tokens or send zeros.
 - When sources overlap, `reported` wins over `backend`, and `backend` over `estimated`. A `backend` number is used only when it can be tied to this run; an account total that other sessions also change cannot.
 - Input includes cache reads and cache writes, and output includes reasoning, as in the OpenTelemetry definitions. Adapters differ, so each adapter's fields are normalized before they are recorded. The spikes record what each adapter means by its fields.
-- A cumulative session count, of tokens or of cost, is turned into a turn count by subtracting the previous value. The previous value of the first turn in a new session is 0. If an earlier turn is unknown, the next one is unknown too.
+- A cumulative session count, of tokens or of cost, is turned into a turn count by subtracting the previous value. The previous value of the first turn in a new session is 0. If an earlier turn is unknown or a lower bound, the next one is unknown.
 - A total is known only when all its parts are. It lists the sources of its parts, and one lower bound makes the total a lower bound.
 
 ### Metrics
@@ -78,7 +81,7 @@ Rules:
 | Cache write | token | `turn`, `model_call` | `gen_ai.usage.cache_write.input_tokens` |
 | Reasoning | token | `turn`, `model_call` | `gen_ai.usage.reasoning.output_tokens` |
 
-When both levels have numbers, a total uses the turns only, so nothing counts twice.
+When both levels have numbers, a total uses the turns only, so nothing counts twice. The exception is one count of one turn: when all its model calls have a stronger source for that count than the turn, or only they have it, their sum replaces the count of the turn.
 
 **Cost**
 
@@ -86,10 +89,16 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 | --- | --- | --- | --- | --- |
 | Metered cost | currency of the price table | tokens × price table; 0 for `free` and `flat`, and `unknown` when a `flat` plan may have overflowed (ADR 0003) | `turn` | `estafeta.cost.metered` |
 | Metered-equivalent cost | currency of the price table | tokens × metered price of the same model | `turn` | `estafeta.cost.metered_equivalent` |
-| Quota fraction, per quota window | ratio | `flat` only: provider usage endpoint, or metered-equivalent cost ÷ plan limit when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
+| Quota fraction, per quota window | ratio | `flat` only: metered-equivalent cost ÷ plan limit, when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
 | Cost reported by the agent | currency it reports | adapter | `turn` | `estafeta.cost.reported` |
 
-The usage endpoint of a flat plan returns an account total. The quota fraction is the difference between the readings before and after the run, and it is `unknown` when another session may have used the plan in between.
+The usage endpoint of a flat plan returns an account total, so the difference between the readings before and after a run is a check and not a measure of that run (ADR 0003). The quota fraction is `unknown` when the plan does not state its limit in money.
+
+The currency is in `estafeta.cost.currency`, and that of the reported cost in `estafeta.cost.reported.currency`. The price can depend on the time of the day, so a `turn` and a `model_call` have `estafeta.time.started_at` and `estafeta.time.ended_at` from the system clock.
+
+A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_stayed_below_limit` when every plan was below its limit before and after it and no quota window was reset in between; the cost of those turns is then 0. The quota windows are five hours, a week and a month.
+
+Where a detail that changes the price is missing, such as the part of the input that came from the cache, the cheapest price that is possible applies and the cost is a lower bound. The one exception is a public holiday without peak hours, which the table does not know. [pricing.md](../pricing.md) lists the cases. A cost from estimated tokens is as uncertain as they are: its reader has to look at the sources of the tokens.
 
 The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
 
@@ -114,10 +123,10 @@ A union counts overlapping spans once. Session duration is always measured. When
 
 | Metric | Unit | Span | Name |
 | --- | --- | --- | --- |
-| Calls per tool kind | count | `tool_call` | `estafeta.tool.calls` |
+| Calls per tool kind | count | `tool_call` | number of `tool_call` spans |
 | Duration per tool kind | s | `tool_call` | span duration |
-| Failures per tool kind | count | `tool_call` | `estafeta.tool.failures` |
-| Denials per tool kind | count | `permission_request` | `estafeta.tool.denials` |
+| Failures per tool kind | count | `tool_call` | `tool_call` spans that ended as `error` |
+| Denials per tool kind | count | `permission_request` | `permission_request` spans with the outcome `denied` |
 
 **Reliability** (source: the executor)
 
@@ -129,7 +138,17 @@ A union counts overlapping spans once. Session duration is always measured. When
 | Timeouts | count | `run` | `estafeta.timeouts` |
 | Exit code of the jailed process | integer, one per jail | `jail_exit` event | `estafeta.exit_code` |
 
+**Outcome** (source: the executor)
+
+| Metric | Unit | Span | Name |
+| --- | --- | --- | --- |
+| Status of the run | enum | `run` | `estafeta.run.status` |
+| Review outcome; `skipped` when the contract asks for no review, `not_run` when the run ended before it | enum | `run` | `estafeta.run.review_outcome` |
+| Observations that the agent sent | count | `run` | `estafeta.run.observations` |
+
 **Quality** (source: estafeta's validation of the result)
+
+The schema of the trace gets these names with the contract kind that writes them.
 
 | Contract | Metric | Unit | Span | Name |
 | --- | --- | --- | --- | --- |
@@ -137,7 +156,6 @@ A union counts overlapping spans once. Session duration is always measured. When
 | `locate` | Invented locations: the path is not a target, or the quote does not match | count | `run` | `estafeta.locate.invented` |
 | `locate` | Duplicated locations | count | `run` | `estafeta.locate.duplicated` |
 | `implement` | Rounds until the check passes; `unknown` if it never does | count | `run` | `estafeta.implement.rounds_to_green` |
-| `implement` | Review outcome | enum | `round` | `estafeta.implement.review_outcome` |
 | `implement` | Scope violations found by the diff guard | count | `round` | `estafeta.implement.scope_violations` |
 | `implement` | Files changed, lines added and lines removed | count | `run` | `estafeta.implement.files_changed`, `.lines_added`, `.lines_removed` |
 
@@ -148,7 +166,7 @@ Quality against known answers belongs to the bench (milestone 7).
 The header of the trace and the summary hold what is needed to group runs:
 
 - contract id, kind, category and language; variant and trial id, when present;
-- profile, harness (`gen_ai.agent.name`), backend and billing;
+- profile, harness (`gen_ai.agent.name`), backend, provider (`gen_ai.provider.name`) and billing;
 - requested model (`gen_ai.request.model`), the model that answered when the adapter says it (`gen_ai.response.model`), and effort (`gen_ai.request.reasoning.level`);
 - versions of estafeta, acpx, adapter, harness, ai-jail, price table and tokenizer;
 - skills: name, SHA-256, `available` or `active`, and delivery mode.
@@ -171,7 +189,7 @@ A fallback or a review may use another profile, so a `round` repeats the fields 
 
 ### Price table
 
-Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. The telemetry milestone defines the format (#23).
+Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. Turns and model calls have the wall-clock time of their start and end for this. The format is in [pricing.md](../pricing.md).
 
 ## What the spikes must record
 

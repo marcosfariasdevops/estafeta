@@ -1,0 +1,174 @@
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "deepseek-v4.1-flash",
+      "type": "chat",
+      "name": "DeepSeek V4.1 Flash 1214",
+      "cost": {
+        "text": {
+          "input": {
+            "price": 0.15,
+            "cache": {
+              "read": 0.003
+            }
+          },
+          "output": {
+            "price": 0.6
+          }
+        },
+        "multipliers": [
+          {
+            "when": {
+              "utc_days": {
+                "in": ["mon", "tue", "wed", "thu", "fri"]
+              },
+              "any": [
+                {
+                  "all": [
+                    {
+                      "utc_hours": {
+                        "gte": "01:00"
+                      }
+                    },
+                    {
+                      "utc_hours": {
+                        "lt": "04:00"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "utc_hours": {
+                        "gte": "06:00"
+                      }
+                    },
+                    {
+                      "utc_hours": {
+                        "lt": "10:00"
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "factor": 2
+          }
+        ]
+      },
+      "go": {
+        "monthly_usage": {
+          "go": 100,
+          "go-plus": 200,
+          "go-teams": 105
+        }
+      }
+    },
+    {
+      "id": "gpt-5.6-luna",
+      "type": "chat",
+      "name": "GPT-5.6 Luna",
+      "cost": {
+        "text": {
+          "input": {
+            "price": 0.2,
+            "cache": {
+              "read": 0.02,
+              "write": {
+                "30m": 0.25,
+                "12h": 0.5
+              }
+            },
+            "overrides": [
+              {
+                "when": {
+                  "context": {
+                    "gt": 272000
+                  }
+                },
+                "price": 0.4,
+                "cache": {
+                  "read": 0.04,
+                  "write": {
+                    "30m": 0.5,
+                    "12h": 1
+                  }
+                }
+              }
+            ]
+          },
+          "output": {
+            "price": 1.2,
+            "overrides": [
+              {
+                "when": {
+                  "context": {
+                    "gt": 272000
+                  }
+                },
+                "price": 1.8
+              }
+            ]
+          }
+        }
+      },
+      "go": {
+        "monthly_usage": {
+          "go": 15,
+          "go-plus": 60,
+          "go-teams": 20
+        }
+      }
+    },
+    {
+      "id": "kimi-k3",
+      "type": "chat",
+      "name": "Kimi K3",
+      "cost": {
+        "text": {
+          "input": {
+            "price": 3,
+            "cache": {
+              "read": 0.3,
+              "write": 3
+            }
+          },
+          "output": {
+            "price": 15
+          }
+        }
+      },
+      "go": {
+        "monthly_usage": {
+          "go": 15,
+          "go-plus": 60,
+          "go-teams": 20
+        }
+      }
+    },
+    {
+      "id": "jev-1.16",
+      "type": "decision",
+      "name": "Jev 1.16",
+      "cost": {
+        "text": {
+          "input": {
+            "price": 0.021
+          },
+          "output": {
+            "price": 0
+          }
+        }
+      },
+      "go": {
+        "monthly_usage": {
+          "go": 10,
+          "go-plus": 40,
+          "go-teams": 15
+        }
+      }
+    }
+  ]
+}

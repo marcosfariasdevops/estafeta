@@ -1,0 +1,28 @@
+# Which tokenizer estimates the tokens of a model, when its harness reports none.
+# The first entry with a matching prefix is used. The model id is compared
+# without what comes before its last "/". The factors and their errors come from
+# docs/spikes/token-estimation.md.
+
+[[estimators]]
+prefixes = ["gpt-"]
+tokenizer = "o200k_base"
+
+[[estimators]]
+prefixes = ["deepseek-"]
+tokenizer = "deepseek"
+
+# no public tokenizer
+[[estimators]]
+prefixes = ["claude-", "haiku", "sonnet", "opus", "fable"]
+tokenizer = "deepseek"
+factor = 1.45
+
+[[estimators]]
+prefixes = ["gemini-"]
+tokenizer = "o200k_base"
+factor = 1.1
+
+[[estimators]]
+prefixes = [""]
+tokenizer = "characters"
+factor = 0.3333

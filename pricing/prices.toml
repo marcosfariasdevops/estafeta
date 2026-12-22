@@ -1,0 +1,1133 @@
+# Written by scripts/dev/prices.sh. Do not edit.
+# Prices are per million tokens, and hours are in UTC.
+
+version = "d435d65624af"
+
+[backends.anthropic]
+source = "https://models.dev/api.json"
+checked_at = "2026-12-22"
+currency = "USD"
+
+[backends.anthropic.models.claude-fable-5]
+input = 10
+output = 50
+cache_read = 1
+cache_write = 12.5
+
+[backends.anthropic.models.claude-fable-5-1]
+input = 10
+output = 50
+cache_read = 0.25
+cache_write = 12.5
+
+[backends.anthropic.models.claude-fable-5-2]
+input = 8
+output = 40
+cache_read = 0.2
+cache_write = 10
+
+[backends.anthropic.models.claude-haiku-4-5]
+input = 1
+output = 5
+cache_read = 0.1
+cache_write = 1.25
+
+[backends.anthropic.models.claude-haiku-4-5-20251001]
+input = 1
+output = 5
+cache_read = 0.1
+cache_write = 1.25
+
+[backends.anthropic.models.claude-haiku-5-5]
+input = 0.1
+output = 0.5
+cache_read = 0.01
+cache_write = 0.125
+
+[[backends.anthropic.models.claude-haiku-5-5.above]]
+context = 100000
+input = 0.5
+output = 2.5
+cache_read = 0.05
+cache_write = 0.625
+
+[backends.anthropic.models.claude-opus-4-5]
+input = 5
+output = 25
+cache_read = 0.5
+cache_write = 6.25
+
+[backends.anthropic.models.claude-opus-4-5-20251101]
+input = 5
+output = 25
+cache_read = 0.5
+cache_write = 6.25
+
+[backends.anthropic.models.claude-opus-4-6]
+input = 5
+output = 25
+cache_read = 0.5
+cache_write = 6.25
+
+[backends.anthropic.models.claude-opus-4-7]
+input = 5
+output = 25
+cache_read = 0.5
+cache_write = 6.25
+
+[backends.anthropic.models.claude-opus-4-8]
+input = 5
+output = 25
+cache_read = 0.5
+cache_write = 6.25
+
+[backends.anthropic.models.claude-opus-5]
+input = 5
+output = 25
+cache_read = 0.5
+cache_write = 6.25
+
+[backends.anthropic.models.claude-opus-5-5]
+input = 4
+output = 20
+cache_read = 0.2
+cache_write = 5
+
+[backends.anthropic.models.claude-opus-5-6]
+input = 4
+output = 20
+cache_read = 0.2
+cache_write = 5
+
+[backends.anthropic.models.claude-sonnet-4-6]
+input = 3
+output = 15
+cache_read = 0.3
+cache_write = 3.75
+
+[backends.anthropic.models.claude-sonnet-5]
+input = 2
+output = 10
+cache_read = 0.2
+cache_write = 2.5
+
+[backends.anthropic.models.claude-sonnet-5-5]
+input = 2
+output = 10
+cache_read = 0.1
+cache_write = 2.5
+
+[backends.anthropic.models.claude-sonnet-5-6]
+input = 2
+output = 10
+cache_read = 0.1
+cache_write = 2.5
+
+[backends.deepseek]
+source = "https://api-docs.deepseek.com/quick_start/pricing"
+checked_at = "2026-12-22"
+currency = "USD"
+
+[backends.deepseek.models.deepseek-flash]
+input = 0.15
+output = 0.6
+cache_read = 0.003
+
+[backends.deepseek.models.deepseek-flash.peak]
+days = [ "mon", "tue", "wed", "thu", "fri" ]
+factor = 2
+
+[[backends.deepseek.models.deepseek-flash.peak.hours]]
+from = "01:00"
+to = "04:00"
+
+[[backends.deepseek.models.deepseek-flash.peak.hours]]
+from = "06:00"
+to = "10:00"
+
+[backends.deepseek.models.deepseek-v4-pro]
+input = 0.66
+output = 1.98
+cache_read = 0.022
+
+[backends.deepseek.models.deepseek-v4-pro.peak]
+days = [ "mon", "tue", "wed", "thu", "fri" ]
+factor = 2
+
+[[backends.deepseek.models.deepseek-v4-pro.peak.hours]]
+from = "01:00"
+to = "04:00"
+
+[[backends.deepseek.models.deepseek-v4-pro.peak.hours]]
+from = "06:00"
+to = "10:00"
+
+[backends.google]
+source = "https://models.dev/api.json"
+checked_at = "2026-12-22"
+currency = "USD"
+
+[backends.google.models.deep-research-max-preview-04-2026]
+input = 2
+output = 12
+cache_read = 0.2
+
+[[backends.google.models.deep-research-max-preview-04-2026.above]]
+context = 200000
+input = 4
+output = 18
+cache_read = 0.4
+
+[backends.google.models.deep-research-preview-04-2026]
+input = 2
+output = 12
+cache_read = 0.2
+
+[[backends.google.models.deep-research-preview-04-2026.above]]
+context = 200000
+input = 4
+output = 18
+cache_read = 0.4
+
+[backends.google.models."gemini-2.5-flash"]
+input = 0.3
+output = 2.5
+cache_read = 0.03
+
+[backends.google.models."gemini-2.5-flash-image"]
+input = 0.3
+output = 2.5
+
+[backends.google.models."gemini-2.5-flash-lite"]
+input = 0.1
+output = 0.4
+cache_read = 0.01
+
+[backends.google.models."gemini-2.5-pro"]
+input = 1.5
+output = 7.5
+cache_read = 0.15
+
+[backends.google.models.gemini-3-flash-preview]
+input = 0.5
+output = 3
+cache_read = 0.05
+
+[backends.google.models.gemini-3-pro-image]
+input = 2
+output = 12
+
+[backends.google.models."gemini-3.1-flash-image"]
+input = 0.5
+output = 3
+
+[backends.google.models."gemini-3.1-flash-lite"]
+input = 0.25
+output = 1.5
+cache_read = 0.025
+
+[backends.google.models."gemini-3.1-flash-lite-image"]
+input = 0.25
+output = 1.5
+
+[backends.google.models."gemini-3.1-flash-live-preview"]
+input = 0.75
+output = 4.5
+
+[backends.google.models."gemini-3.1-pro-preview"]
+input = 2
+output = 12
+cache_read = 0.2
+
+[[backends.google.models."gemini-3.1-pro-preview".above]]
+context = 200000
+input = 4
+output = 18
+cache_read = 0.4
+
+[backends.google.models."gemini-3.1-pro-preview-customtools"]
+input = 2
+output = 12
+cache_read = 0.2
+
+[[backends.google.models."gemini-3.1-pro-preview-customtools".above]]
+context = 200000
+input = 4
+output = 18
+cache_read = 0.4
+
+[backends.google.models."gemini-3.5-flash"]
+input = 1.5
+output = 9
+cache_read = 0.15
+
+[backends.google.models."gemini-3.5-flash-lite"]
+input = 0.3
+output = 2.5
+cache_read = 0.03
+
+[backends.google.models."gemini-3.5-live-translate-preview"]
+input = 3.5
+output = 21
+
+[backends.google.models."gemini-3.6-flash"]
+input = 1.5
+output = 7.5
+cache_read = 0.15
+
+[backends.google.models."gemini-3.7-flash"]
+input = 1.5
+output = 7.5
+cache_read = 0.15
+
+[backends.google.models."gemini-3.8-flash"]
+input = 1.5
+output = 7.5
+cache_read = 0.15
+
+[backends.google.models.gemini-4-argon]
+input = 4
+output = 20
+cache_read = 0.2
+
+[backends.google.models.gemini-4-carbon]
+input = 4
+output = 20
+cache_read = 0.2
+
+[backends.google.models.gemini-4-hydrogen]
+input = 1.5
+output = 7.5
+cache_read = 0.075
+
+[backends.google.models.gemini-4-neon]
+input = 3
+output = 15
+cache_read = 0.15
+
+[backends.google.models.gemini-embedding-001]
+input = 0.15
+output = 0
+
+[backends.google.models.gemini-embedding-2]
+input = 0.2
+output = 0
+
+[backends.google.models.gemini-flash-latest]
+input = 1.5
+output = 7.5
+cache_read = 0.15
+
+[backends.google.models.gemini-flash-lite-latest]
+input = 0.3
+output = 2.5
+cache_read = 0.03
+
+[backends.google.models.gemini-helium]
+input = 1.5
+output = 7.5
+cache_read = 0.075
+
+[backends.google.models.gemini-pro-latest]
+input = 2
+output = 12
+cache_read = 0.2
+
+[[backends.google.models.gemini-pro-latest.above]]
+context = 200000
+input = 4
+output = 18
+cache_read = 0.4
+
+[backends.google.models.gemma-4-26b-a4b-it]
+input = 0
+output = 0
+
+[backends.google.models.gemma-4-31b-it]
+input = 0
+output = 0
+
+[backends.openai]
+source = "https://models.dev/api.json"
+checked_at = "2026-12-22"
+currency = "USD"
+
+[backends.openai.models."gpt-4.1"]
+input = 2
+output = 8
+cache_read = 0.5
+
+[backends.openai.models."gpt-4.1-mini"]
+input = 0.4
+output = 1.6
+cache_read = 0.1
+
+[backends.openai.models.gpt-4o]
+input = 2.5
+output = 10
+cache_read = 1.25
+
+[backends.openai.models.gpt-4o-2024-08-06]
+input = 2.5
+output = 10
+cache_read = 1.25
+
+[backends.openai.models.gpt-4o-2024-11-20]
+input = 2.5
+output = 10
+cache_read = 1.25
+
+[backends.openai.models.gpt-4o-mini]
+input = 0.15
+output = 0.6
+cache_read = 0.075
+
+[backends.openai.models."gpt-5.1"]
+input = 1.25
+output = 10
+cache_read = 0.125
+
+[backends.openai.models."gpt-5.2"]
+input = 1.75
+output = 14
+cache_read = 0.175
+
+[backends.openai.models."gpt-5.2-pro"]
+input = 21
+output = 168
+
+[backends.openai.models."gpt-5.3-codex"]
+input = 1.75
+output = 14
+cache_read = 0.175
+
+[backends.openai.models."gpt-5.4"]
+input = 2.5
+output = 15
+cache_read = 0.25
+
+[[backends.openai.models."gpt-5.4".above]]
+context = 272000
+input = 5
+output = 22.5
+cache_read = 0.5
+
+[backends.openai.models."gpt-5.4-mini"]
+input = 0.75
+output = 4.5
+cache_read = 0.075
+
+[backends.openai.models."gpt-5.4-nano"]
+input = 0.2
+output = 1.25
+cache_read = 0.02
+
+[backends.openai.models."gpt-5.4-pro"]
+input = 30
+output = 180
+
+[[backends.openai.models."gpt-5.4-pro".above]]
+context = 272000
+input = 60
+output = 270
+
+[backends.openai.models."gpt-5.5"]
+input = 5
+output = 30
+cache_read = 0.5
+
+[[backends.openai.models."gpt-5.5".above]]
+context = 272000
+input = 10
+output = 45
+cache_read = 1
+
+[backends.openai.models."gpt-5.5-pro"]
+input = 30
+output = 180
+
+[[backends.openai.models."gpt-5.5-pro".above]]
+context = 272000
+input = 60
+output = 270
+
+[backends.openai.models."gpt-5.6"]
+input = 5
+output = 30
+cache_read = 0.5
+cache_write = 6.25
+
+[[backends.openai.models."gpt-5.6".above]]
+context = 272000
+input = 10
+output = 45
+cache_read = 1
+cache_write = 12.5
+
+[backends.openai.models."gpt-5.6-luna"]
+input = 0.2
+output = 1.2
+cache_read = 0.02
+cache_write = 0.25
+
+[[backends.openai.models."gpt-5.6-luna".above]]
+context = 272000
+input = 0.4
+output = 1.8
+cache_read = 0.04
+cache_write = 0.5
+
+[backends.openai.models."gpt-5.6-sol"]
+input = 5
+output = 30
+cache_read = 0.5
+cache_write = 6.25
+
+[[backends.openai.models."gpt-5.6-sol".above]]
+context = 272000
+input = 10
+output = 45
+cache_read = 1
+cache_write = 12.5
+
+[backends.openai.models."gpt-5.6-terra"]
+input = 2
+output = 12
+cache_read = 0.2
+cache_write = 2.5
+
+[[backends.openai.models."gpt-5.6-terra".above]]
+context = 272000
+input = 4
+output = 18
+cache_read = 0.4
+cache_write = 5
+
+[backends.openai.models.gpt-6-astra]
+input = 10
+output = 50
+cache_read = 1
+cache_write = 12.5
+
+[[backends.openai.models.gpt-6-astra.above]]
+context = 272000
+input = 20
+output = 75
+cache_read = 2
+cache_write = 25
+
+[backends.openai.models.gpt-6-astra-healthcare]
+input = 10
+output = 50
+cache_read = 1
+
+[[backends.openai.models.gpt-6-astra-healthcare.above]]
+context = 272000
+input = 20
+output = 75
+cache_read = 2
+
+[backends.openai.models.gpt-6-luna]
+input = 0.1
+output = 0.5
+cache_read = 0.01
+cache_write = 0.125
+
+[[backends.openai.models.gpt-6-luna.above]]
+context = 272000
+input = 0.2
+output = 0.75
+cache_read = 0.02
+cache_write = 0.25
+
+[backends.openai.models.gpt-6-luna-healthcare]
+input = 0.1
+output = 0.5
+cache_read = 0.01
+cache_write = 0.125
+
+[[backends.openai.models.gpt-6-luna-healthcare.above]]
+context = 272000
+input = 0.2
+output = 0.75
+cache_read = 0.02
+cache_write = 0.25
+
+[backends.openai.models.gpt-6-sol]
+input = 2
+output = 10
+cache_read = 0.2
+cache_write = 2.5
+
+[[backends.openai.models.gpt-6-sol.above]]
+context = 272000
+input = 4
+output = 15
+cache_read = 0.4
+cache_write = 5
+
+[backends.openai.models."gpt-6.1-sol"]
+input = 2
+output = 10
+cache_read = 0.1
+cache_write = 2.5
+
+[[backends.openai.models."gpt-6.1-sol".above]]
+context = 272000
+input = 4
+output = 15
+cache_read = 0.2
+cache_write = 5
+
+[backends.openai.models."gpt-6.1-sol-healthcare"]
+input = 2
+output = 10
+cache_read = 0.1
+
+[[backends.openai.models."gpt-6.1-sol-healthcare".above]]
+context = 272000
+input = 4
+output = 15
+cache_read = 0.2
+
+[backends.openai.models."gpt-6.1-terra"]
+input = 1
+output = 5
+cache_read = 0.05
+cache_write = 1.25
+
+[[backends.openai.models."gpt-6.1-terra".above]]
+context = 272000
+input = 2
+output = 7.5
+cache_read = 0.1
+cache_write = 2.5
+
+[backends.openai.models."gpt-6.1-terra-healthcare"]
+input = 1
+output = 5
+cache_read = 0.05
+cache_write = 1.25
+
+[[backends.openai.models."gpt-6.1-terra-healthcare".above]]
+context = 272000
+input = 2
+output = 7.5
+cache_read = 0.1
+cache_write = 2.5
+
+[backends.openai.models."gpt-6.2-astra"]
+input = 8
+output = 40
+cache_read = 0.4
+cache_write = 10
+
+[[backends.openai.models."gpt-6.2-astra".above]]
+context = 272000
+input = 16
+output = 60
+cache_read = 0.8
+cache_write = 20
+
+[backends.openai.models."gpt-6.2-astra-healthcare"]
+input = 8
+output = 40
+cache_read = 0.4
+cache_write = 10
+
+[[backends.openai.models."gpt-6.2-astra-healthcare".above]]
+context = 272000
+input = 16
+output = 60
+cache_read = 0.8
+cache_write = 20
+
+[backends.openai.models."gpt-6.2-sol"]
+input = 2
+output = 10
+cache_read = 0.1
+cache_write = 2.5
+
+[[backends.openai.models."gpt-6.2-sol".above]]
+context = 272000
+input = 4
+output = 15
+cache_read = 0.2
+cache_write = 5
+
+[backends.openai.models."gpt-6.2-sol-healthcare"]
+input = 2
+output = 10
+cache_read = 0.1
+cache_write = 2.5
+
+[[backends.openai.models."gpt-6.2-sol-healthcare".above]]
+context = 272000
+input = 4
+output = 15
+cache_read = 0.2
+cache_write = 5
+
+[backends.openai.models."gpt-6.3-astra"]
+input = 8
+output = 40
+cache_read = 0.4
+cache_write = 10
+
+[[backends.openai.models."gpt-6.3-astra".above]]
+context = 272000
+input = 16
+output = 60
+cache_read = 0.8
+cache_write = 20
+
+[backends.openai.models."gpt-6.3-astra-healthcare"]
+input = 8
+output = 40
+cache_read = 0.4
+cache_write = 10
+
+[[backends.openai.models."gpt-6.3-astra-healthcare".above]]
+context = 272000
+input = 16
+output = 60
+cache_read = 0.8
+cache_write = 20
+
+[backends.openai.models.gpt-daybreak-blue-latest]
+input = 5
+output = 30
+cache_read = 0.5
+cache_write = 6.25
+
+[[backends.openai.models.gpt-daybreak-blue-latest.above]]
+context = 272000
+input = 10
+output = 45
+cache_read = 1
+cache_write = 12.5
+
+[backends.openai.models.gpt-daybreak-red-latest]
+input = 12.5
+output = 75
+cache_read = 1.25
+cache_write = 15.625
+
+[backends.openai.models.text-embedding-3-large]
+input = 0.13
+output = 0
+
+[backends.openai.models.text-embedding-3-small]
+input = 0.02
+output = 0
+
+[backends.openai.models.text-embedding-ada-002]
+input = 0.1
+output = 0
+
+[backends.opencode-go]
+source = "https://opencode.ai/inference/go/v1/models"
+checked_at = "2026-12-22"
+currency = "USD"
+
+[backends.opencode-go.plans]
+go = 10
+go-plus = 40
+go-teams = 20
+
+[backends.opencode-go.windows]
+five_hours = 0.2
+week = 0.5
+month = 1
+
+[backends.opencode-go.models.beam-contributor]
+input = 0
+cache_read = 0
+output = 0
+
+[backends.opencode-go.models.claude-haiku-5-5]
+input = 0.1
+cache_read = 0.01
+cache_write = 0.125
+output = 0.5
+
+[[backends.opencode-go.models.claude-haiku-5-5.above]]
+context = 100000
+input = 0.5
+cache_read = 0.05
+cache_write = 0.625
+output = 2.5
+
+[backends.opencode-go.models.claude-haiku-5-5.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models.deepseek-v4-pro]
+input = 0.66
+cache_read = 0.022
+output = 1.98
+
+[backends.opencode-go.models.deepseek-v4-pro.peak]
+days = [ "mon", "tue", "wed", "thu", "fri" ]
+factor = 2
+
+[[backends.opencode-go.models.deepseek-v4-pro.peak.hours]]
+from = "01:00"
+to = "04:00"
+
+[[backends.opencode-go.models.deepseek-v4-pro.peak.hours]]
+from = "06:00"
+to = "10:00"
+
+[backends.opencode-go.models.deepseek-v4-pro.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."deepseek-v4.1-flash"]
+input = 0.15
+cache_read = 0.003
+output = 0.6
+
+[backends.opencode-go.models."deepseek-v4.1-flash".peak]
+days = [ "mon", "tue", "wed", "thu", "fri" ]
+factor = 2
+
+[[backends.opencode-go.models."deepseek-v4.1-flash".peak.hours]]
+from = "01:00"
+to = "04:00"
+
+[[backends.opencode-go.models."deepseek-v4.1-flash".peak.hours]]
+from = "06:00"
+to = "10:00"
+
+[backends.opencode-go.models."deepseek-v4.1-flash".monthly_limit]
+go = 100
+go-plus = 200
+go-teams = 105
+
+[backends.opencode-go.models."deepseek-v4.1-flash-fast"]
+input = 0.3
+cache_read = 0.006
+output = 1.2
+
+[backends.opencode-go.models."deepseek-v4.1-flash-fast".peak]
+days = [ "mon", "tue", "wed", "thu", "fri" ]
+factor = 2
+
+[[backends.opencode-go.models."deepseek-v4.1-flash-fast".peak.hours]]
+from = "01:00"
+to = "04:00"
+
+[[backends.opencode-go.models."deepseek-v4.1-flash-fast".peak.hours]]
+from = "06:00"
+to = "10:00"
+
+[backends.opencode-go.models."deepseek-v4.1-flash-fast".monthly_limit]
+go = 20
+go-plus = 80
+go-teams = 25
+
+[backends.opencode-go.models.gemini-4-argon]
+input = 4
+cache_read = 0.2
+output = 20
+
+[backends.opencode-go.models.gemini-4-argon.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."glm-5.3"]
+input = 1.4
+cache_read = 0.26
+output = 4.4
+
+[backends.opencode-go.models."glm-5.3".monthly_limit]
+go = 200
+go-plus = 400
+go-teams = 205
+
+[backends.opencode-go.models."glm-5.3-fast"]
+input = 2.8
+cache_read = 0.52
+output = 8.8
+
+[backends.opencode-go.models."glm-5.3-fast".monthly_limit]
+go = 20
+go-plus = 80
+go-teams = 25
+
+[backends.opencode-go.models."glm-5.3-flash"]
+input = 0.15
+cache_read = 0.03
+output = 0.5
+
+[backends.opencode-go.models."glm-5.3-flash".monthly_limit]
+go = 60
+go-plus = 180
+go-teams = 65
+
+[backends.opencode-go.models."glm-5.4"]
+input = 1.4
+cache_read = 0.26
+output = 4.4
+
+[backends.opencode-go.models."glm-5.4".monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."gpt-5.6-luna"]
+input = 0.2
+cache_read = 0.02
+cache_write = 0.25
+output = 1.2
+
+[[backends.opencode-go.models."gpt-5.6-luna".above]]
+context = 272000
+input = 0.4
+cache_read = 0.04
+cache_write = 0.5
+output = 1.8
+
+[backends.opencode-go.models."gpt-5.6-luna".monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models.gpt-6-luna]
+input = 0.1
+cache_read = 0.01
+cache_write = 0.125
+output = 0.5
+
+[[backends.opencode-go.models.gpt-6-luna.above]]
+context = 272000
+input = 0.2
+cache_read = 0.02
+cache_write = 0.25
+output = 0.75
+
+[backends.opencode-go.models.gpt-6-luna.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."grok-4.7"]
+input = 2
+cache_read = 0.5
+output = 6
+
+[[backends.opencode-go.models."grok-4.7".above]]
+context = 200000
+input = 4
+cache_read = 1
+output = 12
+
+[backends.opencode-go.models."grok-4.7".monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models.hy4]
+input = 0.834
+cache_read = 0.042
+output = 2.501
+
+[backends.opencode-go.models.hy4.monthly_limit]
+go = 60
+go-plus = 240
+go-teams = 65
+
+[backends.opencode-go.models.hy4-flash]
+input = 0.07
+cache_read = 0.003
+output = 0.281
+
+[backends.opencode-go.models.hy4-flash.monthly_limit]
+go = 100
+go-plus = 200
+go-teams = 105
+
+[backends.opencode-go.models.iceman-contributor-free]
+input = 0
+cache_read = 0
+output = 0
+
+[backends.opencode-go.models.kimi-k3]
+input = 3
+cache_read = 0.3
+cache_write = 3
+output = 15
+
+[backends.opencode-go.models.kimi-k3.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."kimi-k3.1-pro"]
+input = 2
+cache_read = 0.2
+cache_write = 2
+output = 10
+
+[backends.opencode-go.models."kimi-k3.1-pro".monthly_limit]
+go = 60
+go-plus = 120
+go-teams = 65
+
+[backends.opencode-go.models."kimi-k3.1-pro-fast"]
+input = 4
+cache_read = 0.4
+cache_write = 4
+output = 20
+
+[backends.opencode-go.models."kimi-k3.1-pro-fast".monthly_limit]
+go = 20
+go-plus = 80
+go-teams = 25
+
+[backends.opencode-go.models."longcat-2.5"]
+input = 0.3
+cache_read = 0.006
+cache_write = 0
+output = 1.2
+
+[backends.opencode-go.models."longcat-2.5".monthly_limit]
+go = 60
+go-plus = 240
+go-teams = 65
+
+[backends.opencode-go.models."mimo-v2.6-flash"]
+input = 0.14
+cache_read = 0.0028
+output = 0.28
+
+[backends.opencode-go.models."mimo-v2.6-flash".monthly_limit]
+go = 60
+go-plus = 120
+go-teams = 65
+
+[backends.opencode-go.models."mimo-v2.6-pro"]
+input = 0.435
+cache_read = 0.003625
+output = 0.87
+
+[backends.opencode-go.models."mimo-v2.6-pro".monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models.minimax-m3]
+input = 0.3
+cache_read = 0.06
+output = 1.2
+
+[[backends.opencode-go.models.minimax-m3.above]]
+context = 512000
+input = 0.6
+cache_read = 0.12
+output = 2.4
+
+[backends.opencode-go.models.minimax-m3.monthly_limit]
+go = 60
+go-plus = 180
+go-teams = 65
+
+[backends.opencode-go.models."minimax-m3.1-flash"]
+input = 0.15
+cache_read = 0.015
+output = 0.6
+
+[backends.opencode-go.models."minimax-m3.1-flash".monthly_limit]
+go = 20
+go-plus = 80
+go-teams = 25
+
+[backends.opencode-go.models.minimax-m4]
+input = 0.8
+cache_read = 0.05
+output = 3.1
+
+[backends.opencode-go.models.minimax-m4.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."muse-ember-1.1"]
+input = 0.07
+cache_read = 0.002
+output = 0.35
+
+[backends.opencode-go.models."muse-ember-1.1".monthly_limit]
+go = 60
+go-plus = 240
+go-teams = 65
+
+[backends.opencode-go.models."qwen3.7-plus"]
+input = 0.4
+cache_read = 0.04
+cache_write = 0.5
+output = 1.6
+
+[[backends.opencode-go.models."qwen3.7-plus".above]]
+context = 256000
+input = 1.2
+cache_read = 0.12
+cache_write = 1.5
+output = 4.8
+
+[backends.opencode-go.models."qwen3.7-plus".monthly_limit]
+go = 60
+go-plus = 180
+go-teams = 65
+
+[backends.opencode-go.models."qwen3.8-flash"]
+input = 0.15
+cache_read = 0.016
+cache_write = 0.2
+output = 0.47
+
+[backends.opencode-go.models."qwen3.8-flash".monthly_limit]
+go = 30
+go-plus = 90
+go-teams = 35
+
+[backends.opencode-go.models."qwen3.8-max"]
+input = 2
+cache_read = 0.25
+cache_write = 2.5
+output = 6
+
+[backends.opencode-go.models."qwen3.8-max".monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models.qwen4-max]
+input = 1.5
+cache_read = 0.075
+cache_write = 1.875
+output = 4.5
+
+[backends.opencode-go.models.qwen4-max.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models.step-5]
+input = 1
+cache_read = 0.1
+output = 2.7
+
+[backends.opencode-go.models.step-5.monthly_limit]
+go = 15
+go-plus = 60
+go-teams = 20
+
+[backends.opencode-go.models."subq-savant-1.4-free"]
+input = 0
+cache_read = 0
+output = 0

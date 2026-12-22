@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/common.schema.json",
   "title": "Common definitions",
-  "description": "Definitions shared by the contract and result schemas.",
+  "description": "Definitions shared by the schemas.",
   "$defs": {
     "version": {
       "description": "Version of the format.",
@@ -249,6 +249,157 @@
       "type": "string",
       "pattern": "^(?!/)(?!([\\s\\S]*/)?\\.\\.(/|$))[^\\x00]+$",
       "maxLength": 4096
+    },
+    "label": {
+      "description": "a short text on one line",
+      "type": "string",
+      "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]{1,200}$"
+    },
+    "toolKind": {
+      "title": "ToolKind",
+      "description": "The ACP kind of a tool. Never its title, which can hold paths, commands or model text.",
+      "type": "string",
+      "enum": [
+        "read",
+        "edit",
+        "delete",
+        "move",
+        "search",
+        "execute",
+        "think",
+        "fetch",
+        "switch_mode",
+        "other"
+      ]
+    },
+    "runContext": {
+      "title": "RunContext",
+      "description": "What is needed to group runs (ADR 0004). The header holds what is known at the start; a span repeats what differs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "estafeta.contract.id": {
+          "$ref": "#/$defs/id"
+        },
+        "estafeta.contract.kind": {
+          "type": "string",
+          "enum": ["locate", "implement"]
+        },
+        "estafeta.contract.category": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.contract.language": {
+          "$ref": "#/$defs/language"
+        },
+        "estafeta.variant": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.trial.id": {
+          "$ref": "#/$defs/id"
+        },
+        "estafeta.profile": {
+          "$ref": "#/$defs/profileName"
+        },
+        "gen_ai.agent.name": {
+          "description": "The harness.",
+          "$ref": "#/$defs/profileName"
+        },
+        "estafeta.backend": {
+          "$ref": "#/$defs/profileName"
+        },
+        "estafeta.billing": {
+          "type": "string",
+          "enum": ["free", "flat", "metered"]
+        },
+        "gen_ai.provider.name": {
+          "description": "Who receives the code.",
+          "$ref": "#/$defs/profileName"
+        },
+        "gen_ai.request.model": {
+          "$ref": "#/$defs/label"
+        },
+        "gen_ai.response.model": {
+          "description": "a model id without spaces, at most 128 characters",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+\\[\\]-]{0,127}$"
+        },
+        "gen_ai.request.reasoning.level": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.estafeta": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.acpx": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.adapter": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.harness": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.ai_jail": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.prices": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.version.tokenizer": {
+          "$ref": "#/$defs/label"
+        },
+        "estafeta.skills": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "title": "SkillUse",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "sha256", "mode", "delivery"],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/profileName"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["available", "active"]
+              },
+              "delivery": {
+                "type": "string",
+                "enum": ["native", "inline"]
+              }
+            }
+          }
+        }
+      }
+    },
+    "currency": {
+      "description": "a currency code in capitals, such as USD",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "quotaWindows": {
+      "title": "QuotaWindows",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["five_hours", "week", "month"],
+      "properties": {
+        "five_hours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "week": {
+          "type": "number",
+          "minimum": 0
+        },
+        "month": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     }
   }
 }
