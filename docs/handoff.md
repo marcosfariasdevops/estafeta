@@ -8,11 +8,12 @@ A public, Apache-2.0, TypeScript tool that hands **contracts** (never free promp
 
 ## Where to start
 
-Milestones 1 and 2 are done. The next one is milestone 3.
+Milestones 1, 2 and 3 are done. The next one is milestone 6, then milestone 4.
 
 1. Read the decisions of milestone 2: [ADR 0002, sandbox](adr/0002-sandbox-strategy.md) and [ADR 0003, backends and billing](adr/0003-backends-and-billing.md). The evidence is in `docs/spikes/`.
-2. Start milestone 3 with the profile schema (#10) and the contract schemas (#11).
-3. Before the executor (#13), run the harnesses in `srt` (#75), because the result can change the choice of sandbox.
+2. Read what milestone 3 built: profiles and contracts in [architecture.md](architecture.md), the [privacy rules](privacy.md), and `estafeta validate` and `estafeta profiles`.
+3. Start milestone 6 with the recorder (#22). The executor needs it, and the estimators (#24).
+4. Before the executor (#13), run the harnesses in `srt` (#75), because the result can change the choice of sandbox.
 
 Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 
@@ -47,7 +48,7 @@ The locate benchmark can proceed alongside implement.
 - A trial runs variants (profile plus effort or skill overrides) of one contract from the same commit, in separate clones. The person adopts one result. Trials never start by themselves, and small samples are reported as `insufficient`.
 - Publishing evidence needs explicit consent and includes only allowed metrics and categories. The site ranks results by group and keeps repeatable `bench` results apart from `field` results.
 
-Later milestones, not published yet. Plan them once milestone 2 has answers:
+Later milestones, not published yet. Milestone 2 has answered what they depend on ([ADR 0002](adr/0002-sandbox-strategy.md), [ADR 0003](adr/0003-backends-and-billing.md)):
 
 - **MCP delivery and guidance pack**: per-run MCP for every harness (acpx `mcpServers`), plus a pack of skills, MCP config and rules that teaches each orchestrator to use estafeta. Consider [rulesync](https://github.com/dyoshikawa/rulesync) for rendering it.
 - **Security layer and upstream**: estafeta's layer from ADR 0002 and the ai-jail pull requests.

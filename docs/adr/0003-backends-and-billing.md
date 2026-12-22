@@ -64,7 +64,7 @@ estafeta reads the kind of login, never its owner, before each run:
 | OpenCode | `opencode`; `unknown` for a model id of another service | the model id starts with `opencode-go/` | any other model id |
 
 - A kind that estafeta does not recognize counts as `metered`.
-- A built-in backend has the name of its harness. The user's configuration can set `overflow` and `plan` under that name; `overflow` is `unknown` until then, because these accounts can also have paid extra usage.
+- A built-in backend has the name of its harness. The user's configuration can set `overflow`, `plan` and `pricing` under that name; `overflow` is `unknown` until then, because these accounts can also have paid extra usage.
 - Only subscription logins and the Go model were tried. The kinds in the last column come from the format of the files and must be tested in #10.
 
 ### Keys and logins

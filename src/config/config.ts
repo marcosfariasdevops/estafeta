@@ -120,7 +120,7 @@ function findConflicts(config: Config): Problem[] {
     if (name === "default" && (rule.paths || rule.remotes))
       add(
         key,
-        "covers every repository without a rule; remove paths and remotes",
+        "applies wherever no other rule covers the whole workspace; remove paths and remotes",
       );
     if (name !== "default" && !rule.paths && !rule.remotes)
       add(key, "matches nothing; add paths or remotes");
