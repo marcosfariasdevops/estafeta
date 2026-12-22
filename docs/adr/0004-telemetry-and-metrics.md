@@ -78,7 +78,7 @@ Rules:
 | Cache write | token | `turn`, `model_call` | `gen_ai.usage.cache_write.input_tokens` |
 | Reasoning | token | `turn`, `model_call` | `gen_ai.usage.reasoning.output_tokens` |
 
-When both levels have numbers, a total uses the turns only, so nothing counts twice. For a count that a turn does not have, it uses the model calls of that turn.
+When both levels have numbers, a total uses the turns only, so nothing counts twice. The exception is one count of one turn: when all its model calls have a stronger source for that count than the turn, or only they have it, their sum replaces the count of the turn.
 
 **Cost**
 

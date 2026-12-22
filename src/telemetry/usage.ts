@@ -26,6 +26,8 @@ export interface Count {
   lowerBound?: boolean;
 }
 export type Counts = Partial<Record<Metric, Count>>;
+/** Which estimator made the number that each count has now. */
+export type Estimators = Partial<Record<Metric, string>>;
 
 /**
  * Returns the attributes with these counts. The strongest source of each count
@@ -36,8 +38,10 @@ export function addUsage(
   before: SpanAttributes,
   counts: Counts,
   estimator?: string,
-): SpanAttributes {
+  estimatorsBefore: Estimators = {},
+): { attributes: SpanAttributes; estimators: Estimators } {
   const attributes = { ...before };
+  const estimators = { ...estimatorsBefore };
   for (const [metric, count] of Object.entries(counts) as [Metric, Count][]) {
     const refuse = (message: string) =>
       new InputError("usage", [{ key: metric, message }]);
@@ -57,6 +61,7 @@ export function addUsage(
       continue;
     delete attributes[`gen_ai.usage.${name}`];
     delete attributes[`estafeta.usage.${name}.lower_bound`];
+    delete estimators[metric];
     attributes[`estafeta.usage.${name}.source`] = valid
       ? count.source
       : "unknown";
@@ -66,25 +71,18 @@ export function addUsage(
     // the harness adds a system prompt and tools that no estimate can see
     if (count.lowerBound || (estimated && metric === "input"))
       attributes[`estafeta.usage.${name}.lower_bound`] = true;
-    if (!estimated || !estimator) continue;
-    // one name serves the whole span, so it lists each estimator once
-    const names = attributes["estafeta.usage.estimator"]?.split(", ") ?? [];
-    attributes["estafeta.usage.estimator"] = [
-      ...new Set([...names, estimator]),
-    ].join(", ");
+    if (estimated && estimator) estimators[metric] = estimator;
   }
-  if (
-    !Object.values(metrics).some(
-      (name) => attributes[`estafeta.usage.${name}.source`] === "estimated",
-    )
-  )
-    delete attributes["estafeta.usage.estimator"];
-  return attributes;
+  // one attribute serves the whole span, so it lists each estimator once
+  const names = [...new Set(Object.values(estimators))].join(", ");
+  if (names) attributes["estafeta.usage.estimator"] = names;
+  else delete attributes["estafeta.usage.estimator"];
+  return { attributes, estimators };
 }
 
 /**
  * The spans that hold a metric of these turns: the turn, or its model calls
- * when only they have a number.
+ * when only they have a number or when each of theirs has a stronger source.
  */
 export function usageSpans(
   turns: UsageSpan[],
@@ -92,12 +90,18 @@ export function usageSpans(
   metric: Metric,
 ): UsageSpan[] {
   return turns.flatMap((turn) => {
-    if (turn.attributes[`gen_ai.usage.${metrics[metric]}`] !== undefined)
-      return [turn];
     const parts = calls(turn);
-    return parts.length ? parts : [turn];
+    return parts.length && weakest(parts, metric) > weakest([turn], metric)
+      ? parts
+      : [turn];
   });
 }
+/** The rank of the weakest source of a metric in these spans. */
+function weakest(spans: UsageSpan[], metric: Metric): number {
+  const found = totalTokens(spans, metric).sources;
+  return Math.min(...found.map((source) => sources.indexOf(source)));
+}
+
 export type UsageSpan = Pick<TraceSpan, "id" | "attributes">;
 
 /** The sum of one metric over spans. It is known only when each part is. */

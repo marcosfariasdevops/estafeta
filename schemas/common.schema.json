@@ -319,9 +319,9 @@
           "$ref": "#/$defs/label"
         },
         "gen_ai.response.model": {
-          "description": "The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.",
+          "description": "a model id without spaces, at most 128 characters",
           "type": "string",
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$"
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+\\[\\]-]{0,127}$"
         },
         "gen_ai.request.reasoning.level": {
           "$ref": "#/$defs/label"

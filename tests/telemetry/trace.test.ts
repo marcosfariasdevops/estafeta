@@ -274,6 +274,7 @@ test("a secret never reaches the file", () => {
     brief: "use hunter2-long",
   });
   turn.answeredBy("hunter2-long/x");
+  recorder.run.set({ "estafeta.usage.estimator": "x hunter2" });
   turn.usage({ output: { value: 5, source: "estimated" } }, "hunter2 1.0");
   turn.end("error", "hunter2_failed");
   const summary = recorder.finish({ status: "succeeded" });
@@ -353,6 +354,9 @@ test("a span in the wrong place is refused", () => {
   assert.throws(() => round.turn(turn), /needs the session_open/);
   assert.throws(() => round.child("turn"), /needs its session/);
   assert.throws(() => recorder.jailExit(turn, 0), /needs the jail_start/);
+  assert.throws(() => turn.child("tool_call"), /needs its kind/);
+  assert.throws(() => turn.child("permission_request"), /needs its kind/);
+  assert.throws(() => recorder.run.end(), /finish\(\)/);
   assert.throws(() => round.usage({}), /has no usage/);
   assert.throws(() => round.count("estafeta.retries"), /on the run span/);
 });
@@ -361,7 +365,7 @@ test("the file is private, and no run writes over another or elsewhere", () => {
   const recorder = start({ runId: "once" });
   assert.equal(statSync(recorder.file).mode & 0o777, 0o600);
   assert.throws(() => start({ runId: "once" }), /EEXIST/);
-  refused(() => start({ runId: "../x" }), /must be lower-case/);
+  refused(() => start({ runId: "../x" }), /^run id: must be lower-case/);
   const bad = { ...context, "gen_ai.request.model": "a\nb" };
   refused(() => start({ runId: "again", context: bad }), /request\.model/);
   start({ runId: "again" });
@@ -455,6 +459,13 @@ test("the last count of a source replaces the one before it", () => {
   assert.equal(usage?.input.value, 9);
   assert.deepEqual(usage?.output, { sources: ["unknown"] });
   assert.equal(usage?.reasoning?.value, 2);
+
+  const other = inTurn();
+  other.turn.usage({ output: { value: 6, source: "estimated" } }, "a 1");
+  other.turn.usage({ output: known(-1) });
+  other.turn.end();
+  const total = other.recorder.finish({ status: "succeeded" }).usage?.output;
+  assert.deepEqual(total, { value: 6, sources: ["estimated"] });
 });
 
 test("each estimator that was used is named", () => {
@@ -467,10 +478,19 @@ test("each estimator that was used is named", () => {
   turn.end();
   recorder.finish({ status: "succeeded" });
   assert.match(readFileSync(recorder.file, "utf8"), /estimator":"a 1, c 3"/);
+
+  const other = inTurn();
+  other.turn.usage({ input: estimate, output: estimate }, "a 1");
+  other.turn.usage({ output: estimate }, "b 2");
+  other.turn.usage({ input: known(-1) });
+  other.turn.usage({ input: known(8) });
+  other.turn.end();
+  other.recorder.finish({ status: "succeeded" });
+  assert.match(readFileSync(other.recorder.file, "utf8"), /estimator":"b 2"/);
 });
 
-test("model calls stand in for a turn without numbers", () => {
-  const { recorder, turn } = inTurn();
+test("model calls stand in for a turn that knows less", () => {
+  const { recorder, session, round, turn } = inTurn();
   for (const value of [10, 30]) {
     const call = turn.child("model_call");
     wait(2);
@@ -479,10 +499,22 @@ test("model calls stand in for a turn without numbers", () => {
   }
   turn.usage({ input: known(4) });
   turn.end();
+  // an estimate is weaker than what the call reports
+  const next = round.turn(session);
+  const call = next.child("model_call");
+  wait(4);
+  call.usage({ input: known(1), output: known(60) });
+  call.end();
+  next.usage({ input: known(5) });
+  next.usage({ output: { value: 1, source: "estimated" } }, "a 1");
+  next.end();
   const summary = recorder.finish({ status: "succeeded" });
-  assert.deepEqual(summary.usage?.output, { value: 40, sources: ["reported"] });
-  assert.equal(summary.usage?.input.value, 4);
-  assert.equal(summary.output_tokens_per_second, 10);
+  assert.deepEqual(summary.usage?.output, {
+    value: 100,
+    sources: ["reported"],
+  });
+  assert.equal(summary.usage?.input.value, 9);
+  assert.equal(summary.output_tokens_per_second, 12.5);
 });
 
 test("a value from the jail cannot break the run", () => {
@@ -502,6 +534,19 @@ test("a value from the jail cannot break the run", () => {
   assert.match(text, /"gen_ai\.response\.model":"m-1"/);
   assert.match(text, /"estafeta\.permission\.outcome":"cancelled"/);
   assert.doesNotMatch(text, /sentence/);
+});
+
+test("a short secret cannot make a value too long at the end", () => {
+  const { recorder, turn } = inTurn({ secrets: ["1", "e", "a+(b"] });
+  turn.answeredBy("m-1[1m]");
+  turn.describe({ "gen_ai.request.model": "x a+(b" });
+  turn.answeredBy(`m${"1".repeat(100)}`);
+  turn.end("error", "e".repeat(60));
+  recorder.finish({ status: "succeeded" });
+  const text = readFileSync(recorder.file, "utf8");
+  assert.match(text, /"error_code":"redacted"/);
+  assert.match(text, /request\.model":"x redacted"/);
+  assert.match(text, /response\.model":"m-redacted\[redactedm\]"/);
 });
 
 test("nothing is written after the run has finished", () => {

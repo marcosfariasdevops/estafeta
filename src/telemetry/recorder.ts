@@ -20,7 +20,13 @@ import {
   traceName,
   unionSeconds,
 } from "./summary.ts";
-import { addUsage, type Counts, totalTokens, usageSpans } from "./usage.ts";
+import {
+  addUsage,
+  type Counts,
+  type Estimators,
+  totalTokens,
+  usageSpans,
+} from "./usage.ts";
 
 /** Where each span may be (ADR 0004). */
 const parents: Record<SpanName, SpanName[]> = {
@@ -81,21 +87,22 @@ export class Recorder {
 
   constructor(options: Options) {
     const { runId, context, brief } = options;
-    must("common#/$defs/id", runId);
+    must("common#/$defs/id", runId, "run id");
     this.#options = options;
     this.#clock = options.clock ?? process.hrtime.bigint;
     const directory = options.directory ?? join(stateDir(), "traces");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.file = join(directory, traceName(runId));
     this.#start = this.#clock();
-    const header = this.#prepare({
+    const header: TraceRecord = {
       type: "header",
       schema_version: 1,
       trace_id: runId,
       started_at: new Date().toISOString(),
-      context,
-      ...(brief !== undefined && { brief }),
-    });
+      context: this.clean(context),
+      ...(brief !== undefined && { brief: this.clean(brief) }),
+    };
+    must("trace#/$defs/header", header);
     // "x": a run never writes over the trace of another one
     this.#fd = openSync(this.file, "wx", 0o600);
     this.#append(header);
@@ -130,7 +137,7 @@ export class Recorder {
       "estafeta.time.session": sessionSeconds(this.spans()),
     });
     if (context) this.run.describe(context);
-    this.run.end(
+    this.run.close(
       status === "succeeded"
         ? "ok"
         : status === "cancelled" || status === "interrupted"
@@ -158,18 +165,17 @@ export class Recorder {
     return this.#records.filter((record) => record.type === "span");
   }
 
-  /** @internal */
+  /** @internal A copy without the secrets. */
+  clean<T>(value: T): T {
+    return redact(value, this.#options.secrets ?? []);
+  }
+
+  /** @internal The text in the line must be clean already. */
   write(record: TraceRecord): void {
     // the number of a closed file can already belong to another one
     if (this.#finished) throw new Error("the run has finished");
-    this.#append(this.#prepare(record));
-  }
-
-  /** Takes the secrets out of a line and checks the result. */
-  #prepare(record: TraceRecord): TraceRecord {
-    const clean = redact(record, this.#options.secrets ?? []);
-    must(`trace#/$defs/${record.type}`, clean);
-    return clean;
+    must(`trace#/$defs/${record.type}`, record);
+    this.#append(record);
   }
 
   #append(record: TraceRecord): void {
@@ -191,6 +197,7 @@ export class Span {
   readonly #parent: Span | undefined;
   readonly #start: number;
   #attributes: SpanAttributes = {};
+  #estimators: Estimators = {};
   #context: Partial<RunContext> | undefined;
   readonly #open = new Set<Span>();
   readonly #ended: TraceSpan[] = [];
@@ -213,6 +220,11 @@ export class Span {
       throw new Error(`a ${name} span cannot be in a ${this.name} span`);
     if (name === "turn" && attributes["estafeta.session"] === undefined)
       throw new Error("a turn needs its session; use turn()");
+    if (
+      (name === "tool_call" || name === "permission_request") &&
+      attributes["estafeta.tool.kind"] === undefined
+    )
+      throw new Error(`a ${name} needs its kind; use tool()`);
     const span = new Span(this.#recorder, name, this);
     span.set(attributes);
     this.#open.add(span);
@@ -237,7 +249,11 @@ export class Span {
 
   /** Adds attributes. An invalid one throws an InputError and changes nothing. */
   set(attributes: SpanAttributes): void {
-    this.#replace({ ...this.#attributes, ...attributes });
+    // cleaned here, so that what is accepted now is what the end writes
+    this.#replace({
+      ...this.#attributes,
+      ...this.#recorder.clean(attributes),
+    });
   }
 
   #replace(attributes: SpanAttributes): void {
@@ -249,15 +265,18 @@ export class Span {
   /** What differs from the run in this part, such as the profile of a review. */
   describe(context: Partial<RunContext>): void {
     this.#mustBeOpen();
-    must("common#/$defs/runContext", context);
-    this.#context = { ...this.#context, ...context };
+    const clean = this.#recorder.clean(context);
+    must("common#/$defs/runContext", clean);
+    this.#context = { ...this.#context, ...clean };
   }
 
   /** The model that the adapter says it used. Anything but a model id is left out. */
   answeredBy(model: unknown): void {
-    const context = { "gen_ai.response.model": model };
-    if (!check("common#/$defs/runContext", context, { trusted: true }).length)
-      this.describe(context as Partial<RunContext>);
+    try {
+      this.describe({ "gen_ai.response.model": model as string });
+    } catch (error) {
+      if (!(error instanceof InputError)) throw error;
+    }
   }
 
   /** Adds token counts; the strongest source of each one stays. */
@@ -265,7 +284,14 @@ export class Span {
     this.#mustBeOpen();
     if (this.name !== "turn" && this.name !== "model_call")
       throw new Error(`a ${this.name} span has no usage`);
-    this.#replace(addUsage(this.#attributes, counts, estimator));
+    const { attributes, estimators } = addUsage(
+      this.#attributes,
+      counts,
+      this.#recorder.clean(estimator),
+      this.#estimators,
+    );
+    this.#replace(attributes);
+    this.#estimators = estimators;
   }
 
   /** Adds one to a counter of the run, or to the rate limits of a turn. */
@@ -289,9 +315,27 @@ export class Span {
     this.set({ [key]: (this.#recorder.now() - this.#accepted) / 1e9 });
   }
 
-  /** Ends the span and what is still open in it. Ending it again does nothing. */
+  /**
+   * Ends the span and what is still open in it. Ending it again does nothing.
+   * The run ends with `finish`.
+   */
   end(status: SpanStatus = "ok", errorCode?: string): void {
+    if (this.name === "run") throw new Error("the run ends with finish()");
+    this.close(status, errorCode);
+  }
+
+  /** @internal */
+  close(status: SpanStatus, errorCode?: string): void {
     if (this.#done) return;
+    const code = "trace#/$defs/span/properties/error_code";
+    if (errorCode !== undefined) must(code, errorCode);
+    let cleanCode = this.#recorder.clean(errorCode);
+    // the word can make a code too long
+    if (
+      cleanCode !== undefined &&
+      check(code, cleanCode, { trusted: true }).length
+    )
+      cleanCode = "redacted";
     this.closeChildren();
     if (this.name === "turn") this.#measureTurn();
     if (this.name === "permission_request")
@@ -309,7 +353,7 @@ export class Span {
       start_ns: this.#start,
       end_ns: this.#recorder.now(),
       status,
-      ...(errorCode !== undefined && { error_code: errorCode }),
+      ...(cleanCode !== undefined && { error_code: cleanCode }),
       ...(this.#context && { context: this.#context }),
       attributes: this.#attributes,
     };
@@ -360,9 +404,9 @@ export class Span {
   }
 }
 
-function must(schema: string, value: unknown): void {
+function must(schema: string, value: unknown, source = "trace"): void {
   const problems = check(schema, value, { trusted: true });
-  if (problems.length) throw new InputError("trace", problems);
+  if (problems.length) throw new InputError(source, problems);
 }
 
 /** Fields with a fixed set of values, which cannot hold a secret. */
@@ -375,12 +419,18 @@ const fixed =
  */
 function redact<T>(value: T, secrets: string[]): T {
   const known = secrets.filter(Boolean).toSorted((a, b) => b.length - a.length);
+  // one pass, so that a short secret is not found in the word itself
+  const any =
+    known.length > 0 &&
+    new RegExp(
+      known
+        .map((secret) => secret.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"))
+        .join("|"),
+      "g",
+    );
   const clean = (item: unknown): unknown => {
     if (typeof item === "string")
-      return known.reduce(
-        (text, secret) => text.replaceAll(secret, "redacted"),
-        item,
-      );
+      return any ? item.replace(any, "redacted") : item;
     if (Array.isArray(item)) return item.map(clean);
     if (typeof item === "object" && item !== null)
       return Object.fromEntries(
@@ -391,9 +441,5 @@ function redact<T>(value: T, secrets: string[]): T {
       );
     return item;
   };
-  // the other fields are made by estafeta
-  const cleaned = { ...value } as Record<string, unknown>;
-  for (const key of ["context", "attributes", "brief", "error_code"])
-    if (cleaned[key] !== undefined) cleaned[key] = clean(cleaned[key]);
-  return cleaned as T;
+  return clean(value) as T;
 }

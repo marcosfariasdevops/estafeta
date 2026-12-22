@@ -885,7 +885,7 @@ export interface RunContext {
    */
   "gen_ai.request.model": string;
   /**
-   * The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.
+   * a model id without spaces, at most 128 characters
    */
   "gen_ai.response.model"?: string;
   /**
@@ -1066,7 +1066,7 @@ export interface RunContext1 {
    */
   "gen_ai.request.model": string;
   /**
-   * The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.
+   * a model id without spaces, at most 128 characters
    */
   "gen_ai.response.model"?: string;
   /**
@@ -1181,7 +1181,7 @@ export interface RunContext2 {
    */
   "gen_ai.request.model"?: string;
   /**
-   * The model that answered, when the adapter says it: an id without spaces, because it comes from inside the jail.
+   * a model id without spaces, at most 128 characters
    */
   "gen_ai.response.model"?: string;
   /**
