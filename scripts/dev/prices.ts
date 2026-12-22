@@ -17,7 +17,7 @@ interface Source {
 type Json = Record<string, unknown>;
 type Parsed = Pick<PriceList, "models" | "plans" | "windows">;
 
-/** Each parser throws on anything it does not know, so that no price is guessed. */
+/** Each parser throws on a price or a condition that it does not know, so that none is guessed. */
 const parsers: Record<
   string,
   (name: string, text: string, plans: string) => Parsed
@@ -77,19 +77,43 @@ function modelsDev(name: string, text: string): Record<string, ModelPrice> {
   for (const [id, model] of Object.entries(models)) {
     const { cost, modalities } = object(model);
     if (!cost || !array(object(modalities).output).includes("text")) continue;
-    const { tiers = [] } = object(cost);
-    const above = array(tiers).map((tier): PriceAbove => {
-      const { type, size } = object(object(tier).tier);
-      if (type !== "context") throw new Error(`${id}: tier by ${type}`);
-      return { context: number(size), ...rates(object(tier)) };
-    });
-    found[id] = { ...rates(object(cost)), ...sortedAbove(above) };
+    try {
+      found[id] = devModel(object(cost));
+    } catch (error) {
+      throw new Error(`${id}: ${(error as Error).message}`, { cause: error });
+    }
   }
   return found;
 }
 
+function devModel({ tiers, context_over_200k, ...cost }: Json): ModelPrice {
+  // an older form of the tiers
+  if (context_over_200k !== undefined && tiers === undefined)
+    throw new Error("a price for large requests without its tier");
+  const above = array(tiers ?? []).map((item): PriceAbove => {
+    const { tier, ...prices } = object(item);
+    const { type, size } = only(tier, "type", "size");
+    if (type !== "context") throw new Error(`tier by ${type}`);
+    return { context: number(size), ...rates(prices) };
+  });
+  return { ...rates(cost), ...sortedAbove(above) };
+}
+
 function rates(cost: Json) {
-  const { input, output, cache_read, cache_write } = cost;
+  const { input, output, cache_read, cache_write, reasoning } = only(
+    cost,
+    "input",
+    "output",
+    "cache_read",
+    "cache_write",
+    "reasoning",
+    // sessions send no audio
+    "input_audio",
+    "output_audio",
+  );
+  // the output of a run includes its reasoning
+  if (reasoning !== undefined && reasoning !== output)
+    throw new Error("reasoning has its own price");
   return {
     input: number(input),
     output: number(output),
@@ -114,57 +138,65 @@ function openCodeGo(text: string): Record<string, ModelPrice> {
 }
 
 function goModel(cost: Json, go: Json): ModelPrice {
-  const { text, multipliers = [], ...others } = cost;
-  for (const key of Object.keys(others))
-    if (key !== "audio") throw new Error(`unknown cost ${key}`);
-  const { input, output } = object(text);
-  const base = goRates(object(input), object(output));
-  const overrides = (side: unknown) =>
+  const { text, multipliers = [] } = only(
+    cost,
+    "text",
+    "multipliers",
+    "audio", // sessions send none
+  );
+  const { input, output } = only(text, "input", "output");
+  const { overrides: inputOverrides, ...inputPrice } = object(input);
+  const { overrides: outputOverrides, ...outputPrice } = object(output);
+  const base = {
+    ...goInput(inputPrice),
+    output: number(only(outputPrice, "price").price),
+  };
+  const byContext = (overrides: unknown = []) =>
     new Map(
-      array(object(side).overrides ?? []).map((item) => [
-        number(object(object(object(item).when).context).gt),
-        object(item),
-      ]),
+      array(overrides).map((item) => {
+        const { when, ...prices } = object(item);
+        const { gt } = only(only(when, "context").context, "gt");
+        return [number(gt), prices];
+      }),
     );
-  const inputs = overrides(input);
-  const outputs = overrides(output);
+  const inputs = byContext(inputOverrides);
+  const outputs = byContext(outputOverrides);
   const above = [...new Set([...inputs.keys(), ...outputs.keys()])].map(
     (context): PriceAbove => ({
       context,
       ...base,
       ...(inputs.has(context) && goInput(object(inputs.get(context)))),
       ...(outputs.has(context) && {
-        output: number(object(outputs.get(context)).price),
+        output: number(only(outputs.get(context), "price").price),
       }),
     }),
   );
   const limits = go.monthly_usage;
+  if (!limits && (base.input > 0 || base.output > 0))
+    throw new Error("a price without monthly_usage");
   const [multiplier, ...more] = array(multipliers);
   if (more.length) throw new Error("more than one multiplier");
   return {
     ...base,
     ...sortedAbove(above),
     ...(multiplier !== undefined && { peak: goPeak(object(multiplier)) }),
-    ...(limits !== undefined &&
-      limits !== null && {
-        monthly_limit: Object.fromEntries(
-          Object.entries(object(limits)).map(([plan, limit]) => [
-            plan,
-            number(limit),
-          ]),
-        ),
-      }),
+    ...(limits
+      ? {
+          monthly_limit: Object.fromEntries(
+            Object.entries(object(limits)).map(([plan, limit]) => [
+              plan,
+              number(limit),
+            ]),
+          ),
+        }
+      : {}),
   };
 }
 
-const goRates = (input: Json, output: Json) => ({
-  ...goInput(input),
-  output: number(output.price),
-});
-
-function goInput({ price, cache }: Json) {
-  const { read, write } = object(cache ?? {});
-  // one price per lifetime of the cache: the shortest is the default of the APIs
+function goInput(input: Json) {
+  const { price, cache } = only(input, "price", "cache");
+  const { read, write } = only(cache ?? {}, "read", "write");
+  // one price per lifetime of the cache; costOf treats the lowest as a lower bound
   const writes =
     typeof write === "object" && write !== null
       ? Object.values(write).map(number)
@@ -178,18 +210,20 @@ function goInput({ price, cache }: Json) {
   };
 }
 
-function goPeak({ when, factor }: Json): NonNullable<ModelPrice["peak"]> {
-  const { utc_days, any, ...others } = object(when);
-  if (Object.keys(others).length) throw new Error("unknown kind of multiplier");
+function goPeak(multiplier: Json): NonNullable<ModelPrice["peak"]> {
+  const { when, factor } = only(multiplier, "when", "factor");
+  const { utc_days, any } = only(when, "utc_days", "any");
   return {
-    days: array(object(utc_days).in) as NonNullable<ModelPrice["peak"]>["days"],
+    days: array(only(utc_days, "in").in) as NonNullable<
+      ModelPrice["peak"]
+    >["days"],
     hours: array(any).map((range) => {
-      const limits = Object.assign(
-        {},
-        ...array(object(range).all).map((part) => object(part).utc_hours),
-      ) as Json;
-      const { gte, lt, ...unknown } = limits;
-      if (Object.keys(unknown).length) throw new Error("unknown hours");
+      const [from, to, ...more] = array(only(range, "all").all).map(
+        (part) => only(part, "utc_hours").utc_hours,
+      );
+      if (more.length) throw new Error("more than two limits for the hours");
+      const { gte } = only(from, "gte");
+      const { lt } = only(to, "lt");
       return { from: String(gte), to: String(lt) };
     }),
     factor: number(factor),
@@ -199,6 +233,7 @@ function goPeak({ when, factor }: Json): NonNullable<ModelPrice["peak"]> {
 /** The price of each plan and the size of its quota windows, from the documentation. */
 function openCodePlans(html: string): Pick<PriceList, "plans" | "windows"> {
   const text = plain(html);
+  match(text, /(Token prices are per 1M tokens)/);
   const plan = (name: string) =>
     number(
       match(text, new RegExp(`\\| ${name} \\| \\$([\\d.]+)/(?:member/)?month`)),
@@ -212,11 +247,11 @@ function openCodePlans(html: string): Pick<PriceList, "plans" | "windows"> {
     windows: {
       five_hours:
         number(
-          match(text, /5-hour limit is ([\d.]+)% of your monthly allowance/),
+          match(text, /5-hour limit is ([\d.]+)% of your monthly allowance\./),
         ) / 100,
       week:
         number(
-          match(text, /weekly limit is ([\d.]+)% of your monthly allowance/),
+          match(text, /weekly limit is ([\d.]+)% of your monthly allowance\./),
         ) / 100,
       month: 1,
     },
@@ -225,24 +260,26 @@ function openCodePlans(html: string): Pick<PriceList, "plans" | "windows"> {
 
 function deepSeek(html: string): Record<string, ModelPrice> {
   const text = plain(html);
+  match(text, /(Model prices are listed per 1M tokens)/);
+  if (/prices are listed per (?!1M tokens)/.test(html))
+    throw new Error("prices are not only per 1M tokens");
   const names = match(text, /\| MODEL \|((?: [\w.-]+(?: ?\(\d\))? \|)+)/)
     .split("|")
     .map((name) => name.replace(/\(\d\)/, "").trim())
     .filter(Boolean);
   const row = (label: string, peak: "OFF-PEAK" | "PEAK") => {
-    const start = text.indexOf(label);
-    const off = match(
-      text.slice(start),
-      /^.*?\| OFF-PEAK \|((?: \$[\d.]+ \|)+)/,
+    // both rows belong to the label, with nothing in between
+    const prices = String.raw`((?: \$[\d.]+ \|)+)`;
+    const pattern = new RegExp(
+      `${label.replace(/[()]/g, "\\$&")} \\| OFF-PEAK \\|${prices} PEAK \\|${prices}`,
     );
-    const on = match(text.slice(start), /^.*?\| PEAK \|((?: \$[\d.]+ \|)+)/);
-    const values = (peak === "PEAK" ? on : off)
+    const [, off, on] = pattern.exec(text) ?? [];
+    const values = ((peak === "PEAK" ? on : off) ?? "")
       .split("|")
       .map((value) => value.trim().slice(1))
       .filter(Boolean)
       .map(number);
-    if (start < 0 || values.length !== names.length)
-      throw new Error(`cannot read ${label}`);
+    if (values.length !== names.length) throw new Error(`cannot read ${label}`);
     return values;
   };
   const labels = {
@@ -252,7 +289,7 @@ function deepSeek(html: string): Record<string, ModelPrice> {
   };
   const hours = match(
     text,
-    /Off-peak rates are half of the peak rates\. Peak hours are ([\d: and-]+) UTC, Monday through Friday/,
+    /Off-peak rates are half of the peak rates\. Peak hours are ([\d: and-]+) UTC, Monday through Friday, excluding Chinese public holidays\. All other hours are off-peak/,
   );
   const peak: NonNullable<ModelPrice["peak"]> = {
     days: ["mon", "tue", "wed", "thu", "fri"],
@@ -304,6 +341,14 @@ function object(value: unknown): Json {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw new Error(`expected an object, got ${JSON.stringify(value)}`);
   return value as Json;
+}
+
+/** An object that has no other keys. */
+function only(value: unknown, ...keys: string[]): Json {
+  const found = object(value);
+  for (const key of Object.keys(found))
+    if (!keys.includes(key)) throw new Error(`unknown key ${key}`);
+  return found;
 }
 
 function array(value: unknown): unknown[] {

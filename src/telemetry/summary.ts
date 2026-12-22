@@ -208,7 +208,7 @@ function costTotals(
       "estafeta.cost.metered",
       (turn) =>
         Boolean(turn["estafeta.cost.may_overflow"]) &&
-        Boolean(ofRun["estafeta.cost.plan_had_room"]),
+        Boolean(ofRun["estafeta.cost.plan_stayed_below_limit"]),
     ),
     metered_equivalent: sum("estafeta.cost.metered_equivalent"),
     reported:

@@ -3,7 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import type { ModelPrice, TokenCount } from "../../src/generated/schemas.ts";
+import type {
+  ModelPrice,
+  SpanStatus,
+  TokenCount,
+} from "../../src/generated/schemas.ts";
 import { costOf } from "../../src/pricing/cost.ts";
 import type { Pricing } from "../../src/pricing/table.ts";
 import { readTrace } from "../../src/telemetry/reader.ts";
@@ -71,10 +75,44 @@ test("the cost matches what OpenCode Go returned for the same request", () => {
 
 test("the cost matches a calculation by hand", () => {
   // 10,000 × 0.20 + 80,000 × 0.02 + 10,000 × 0.25 + 5,000 × 1.20 = 12,100
+  // and a write that lasts longer costs more
   assert.deepEqual(
     costOf(counts(100_000, 5000, known(80_000), known(10_000)), luna, noon),
-    { value: 0.0121 },
+    { value: 0.0121, lower_bound: true },
   );
+});
+
+test("a cache write is a lower bound of what Claude Code reported", () => {
+  // spikes/acpx-cli/samples/claude-s1.jsonl: 0.00174733 with a cache of one hour
+  const haiku = {
+    input: 0.1,
+    output: 0.5,
+    cache_read: 0.01,
+    cache_write: 0.125,
+  };
+  assert.deepEqual(
+    costOf(counts(20_605, 18, known(11_903), known(7491)), haiku, noon),
+    { value: 0.001185505, lower_bound: true },
+  );
+});
+
+test("a lower bound of any count is one of the cost", () => {
+  const least = (value: number): TokenCount => ({
+    ...known(value),
+    lower_bound: true,
+  });
+  const base = counts(1000, 100, known(500));
+  assert.deepEqual(costOf(base, flash, noon), { value: 0.0001365 });
+  for (const changed of [{ input: least(1000) }, { output: least(100) }])
+    assert.deepEqual(costOf({ ...base, ...changed }, flash, noon), {
+      value: 0.0001365,
+      lower_bound: true,
+    });
+  // more of the input can have come from the cache
+  assert.deepEqual(costOf({ ...base, cache_read: least(500) }, flash, noon), {
+    value: 0.000063,
+    lower_bound: true,
+  });
 });
 
 test("peak hours multiply the price", () => {
@@ -154,33 +192,50 @@ after(() => rmSync(directory, { recursive: true }));
 const price = { currency: "USD", model: luna };
 const go: Pricing = {
   billing: "flat",
+  version: "0123456789ab",
+  account: "go",
   mayOverflow: false,
   price,
   limits: { five_hours: 3, week: 7.5, month: 15 },
 };
+const metered: Pricing = {
+  billing: "metered",
+  version: "0123456789ab",
+  account: "api",
+  mayOverflow: false,
+  price,
+};
+const context = {
+  "estafeta.contract.id": "x",
+  "estafeta.contract.kind": "locate" as const,
+  "estafeta.profile": "p",
+  "gen_ai.agent.name": "codex",
+  "estafeta.backend": "b",
+  "estafeta.billing": "flat" as const,
+  "gen_ai.request.model": "m",
+  "estafeta.version.estafeta": "0.0.0",
+};
+let wall = Date.parse("2026-12-21T12:00Z");
+const start = () =>
+  new Recorder({
+    runId: `cost-${++runs}`,
+    context,
+    directory,
+    wallClock: () => wall,
+  });
 const reported = (value: number) => ({ value, source: "reported" as const });
 const use = {
   input: reported(100_000),
   output: reported(5000),
   cache_read: reported(80_000),
-  cache_write: reported(10_000),
+  cache_write: reported(0),
 };
 /** Runs one turn per pricing, and returns the costs and the file. */
-function run(pricings: (Pricing | undefined)[], planHadRoom?: boolean) {
-  const recorder = new Recorder({
-    runId: `cost-${++runs}`,
-    context: {
-      "estafeta.contract.id": "x",
-      "estafeta.contract.kind": "locate",
-      "estafeta.profile": "p",
-      "gen_ai.agent.name": "codex",
-      "estafeta.backend": "b",
-      "estafeta.billing": "flat",
-      "gen_ai.request.model": "m",
-      "estafeta.version.estafeta": "0.0.0",
-    },
-    directory,
-  });
+function run(
+  pricings: (Pricing | undefined)[],
+  { below, status = "ok" }: { below?: boolean; status?: SpanStatus } = {},
+) {
+  const recorder = start();
   const session = recorder.run.child("session_open");
   session.end();
   const round = recorder.run.child("round");
@@ -188,27 +243,26 @@ function run(pricings: (Pricing | undefined)[], planHadRoom?: boolean) {
     const turn = round.turn(session, pricing);
     turn.usage(use);
     turn.reportedCost(0.5, "USD");
-    turn.end();
+    turn.end(status);
   }
   const summary = recorder.finish({
     status: "succeeded",
-    ...(planHadRoom !== undefined && { planHadRoom }),
+    ...(below !== undefined && { planStayedBelowLimit: below }),
   });
   assert.deepEqual(check("run-summary", summary, { trusted: true }), []);
   assert.deepEqual(summarize(readTrace(recorder.file)), summary);
-  return { cost: summary.cost, file: recorder.file };
+  return { cost: summary.cost, summary, file: recorder.file };
 }
 
 test("each kind of billing has its own cost", () => {
-  const metered: Pricing = { billing: "metered", mayOverflow: false, price };
   const base = {
     currency: "USD",
-    metered_equivalent: { value: 0.0121 },
+    metered_equivalent: { value: 0.0116 },
     reported: { value: 0.5, currency: "USD" },
   };
   assert.deepEqual(run([metered]).cost, {
     ...base,
-    metered: { value: 0.0121 },
+    metered: { value: 0.0116 },
     quota_fraction: null,
   });
   assert.deepEqual(run([{ ...metered, billing: "free" }]).cost, {
@@ -218,31 +272,17 @@ test("each kind of billing has its own cost", () => {
   });
   const flat = run([go]).cost;
   assert.deepEqual(flat?.metered, { value: 0 });
-  assert.deepEqual(flat?.metered_equivalent, { value: 0.0121 });
+  assert.deepEqual(flat?.metered_equivalent, { value: 0.0116 });
   assert.deepEqual(flat?.quota_fraction, {
-    five_hours: 0.004033333333,
-    week: 0.001613333333,
-    month: 0.000806666667,
+    five_hours: 0.003866666667,
+    week: 0.001546666667,
+    month: 0.000773333333,
   });
 });
 
 test("model calls with their own counts are priced one by one", () => {
-  const recorder = new Recorder({
-    runId: "calls",
-    context: {
-      "estafeta.contract.id": "x",
-      "estafeta.contract.kind": "locate",
-      "estafeta.profile": "p",
-      "gen_ai.agent.name": "codex",
-      "estafeta.backend": "b",
-      "estafeta.billing": "metered",
-      "gen_ai.request.model": "m",
-      "estafeta.version.estafeta": "0.0.0",
-    },
-    directory,
-  });
+  const recorder = start();
   const session = recorder.run.child("session_open");
-  const metered: Pricing = { billing: "metered", mayOverflow: false, price };
   const turn = recorder.run.child("round").turn(session, metered);
   for (const input of [300_000, 200_000]) {
     const call = turn.child("model_call");
@@ -254,6 +294,7 @@ test("model calls with their own counts are priced one by one", () => {
     });
     call.end();
   }
+  turn.end();
   const { cost } = recorder.finish({ status: "succeeded" });
   // 300,000 × 0.40 + 200,000 × 0.20: only the first one is large
   assert.deepEqual(cost?.metered, { value: 0.16 });
@@ -262,14 +303,16 @@ test("model calls with their own counts are priced one by one", () => {
 test("a plan that may overflow costs nothing only when it had room", () => {
   const may = { ...go, mayOverflow: true };
   assert.equal(run([may]).cost?.metered, null);
-  assert.equal(run([may], false).cost?.metered, null);
-  assert.deepEqual(run([may], true).cost?.metered, { value: 0 });
-  const metered: Pricing = { billing: "metered", mayOverflow: false, price };
-  assert.deepEqual(run([may, metered], true).cost?.metered, { value: 0.0121 });
+  assert.equal(run([may], { below: false }).cost?.metered, null);
+  assert.deepEqual(run([may], { below: true }).cost?.metered, { value: 0 });
+  assert.deepEqual(run([may, metered], { below: true }).cost?.metered, {
+    value: 0.0116,
+  });
 });
 
 test("a turn without a price makes the total unknown", () => {
-  const { cost } = run([go, { billing: "flat", mayOverflow: false }]);
+  const { price: _, limits: __, ...noPrice } = go;
+  const { cost } = run([go, noPrice]);
   assert.deepEqual(cost?.metered, { value: 0 });
   assert.equal(cost?.metered_equivalent, null);
   assert.equal(cost?.quota_fraction, null);
@@ -286,4 +329,124 @@ test("an interrupted run has no known cost", () => {
     reported: null,
     quota_fraction: null,
   });
+});
+
+test("a turn that did not end well has a lower bound as its cost", () => {
+  // all of the input can have come from the cache: 100,000 × 0.02 + 5,000 × 1.20
+  const least = { value: 0.008, lower_bound: true };
+  for (const status of ["cancelled", "error"] as const) {
+    const { cost, summary } = run([metered], { status });
+    assert.deepEqual(cost?.metered, least);
+    assert.deepEqual(cost?.metered_equivalent, least);
+    assert.equal(summary.usage?.output.lower_bound, true);
+  }
+  const { cost } = run([go, { ...go }], { status: "cancelled" });
+  assert.deepEqual(cost?.metered, { value: 0 });
+  assert.equal(cost?.quota_fraction_is_lower_bound, true);
+  // one lower bound is enough for the sum
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const round = recorder.run.child("round");
+  for (const status of ["cancelled", "ok"] as const) {
+    const turn = round.turn(session, metered);
+    turn.usage(use);
+    turn.end(status);
+  }
+  assert.deepEqual(recorder.finish({ status: "failed" }).cost?.metered, {
+    value: 0.0196,
+    lower_bound: true,
+  });
+});
+
+test("a cancelled turn has a lower bound even when its calls are complete", () => {
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session, metered);
+  const call = turn.child("model_call");
+  call.usage(use);
+  call.end();
+  turn.end("cancelled");
+  assert.deepEqual(recorder.finish({ status: "cancelled" }).cost?.metered, {
+    value: 0.0116,
+    lower_bound: true,
+  });
+});
+
+test("the wall clock at the turn or the call decides the peak price", () => {
+  const pricing = { ...metered, price: { currency: "USD", model: flash } };
+  const cost = (from: string, to: string, calls: boolean) => {
+    wall = Date.parse("2026-12-21T00:00Z");
+    const recorder = start();
+    const session = recorder.run.child("session_open");
+    wall = Date.parse(`2026-12-21T${from}Z`);
+    const turn = recorder.run.child("round").turn(session, pricing);
+    const span = calls ? turn.child("model_call") : turn;
+    span.usage({
+      ...use,
+      input: reported(1_000_000),
+      cache_read: reported(0),
+      output: reported(0),
+    });
+    wall = Date.parse(`2026-12-21T${to}Z`);
+    span.end();
+    // the end of the turn says nothing about a call with its own time
+    if (calls) wall = Date.parse("2026-12-21T12:00Z");
+    turn.end();
+    return recorder.finish({ status: "succeeded" }).cost?.metered;
+  };
+  for (const calls of [false, true]) {
+    assert.deepEqual(cost("02:00", "03:00", calls), { value: 0.3 });
+    assert.deepEqual(cost("11:00", "11:30", calls), { value: 0.15 });
+    assert.deepEqual(cost("03:30", "04:30", calls), {
+      value: 0.15,
+      lower_bound: true,
+    });
+  }
+});
+
+test("calls are used only when they have both the input and the output", () => {
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session, metered);
+  const call = turn.child("model_call");
+  call.usage({ input: reported(1000), cache_read: reported(0) });
+  call.end();
+  turn.usage({ output: reported(100), cache_write: reported(0) });
+  turn.end();
+  // 1,000 × 0.20 + 100 × 1.20
+  assert.deepEqual(recorder.finish({ status: "succeeded" }).cost?.metered, {
+    value: 0.00032,
+  });
+});
+
+test("the use of two plans is not added", () => {
+  assert.ok(run([go, go]).cost?.quota_fraction);
+  assert.equal(
+    run([go, { ...go, account: "other" }]).cost?.quota_fraction,
+    null,
+  );
+});
+
+test("a run with prices has the version of its table", () => {
+  const version = (pricing?: Pricing) =>
+    run([pricing]).summary.context["estafeta.version.prices"];
+  assert.equal(version(go), "0123456789ab");
+  assert.equal(version(), undefined);
+});
+
+test("a reported cost that is malformed is unknown", () => {
+  for (const [value, currency] of [
+    [-1, "USD"],
+    ["1", "USD"],
+    [1, "dollars"],
+  ]) {
+    const recorder = start();
+    const session = recorder.run.child("session_open");
+    const turn = recorder.run.child("round").turn(session);
+    turn.reportedCost(3, "USD");
+    turn.reportedCost(value, currency);
+    turn.end();
+    const { cost } = recorder.finish({ status: "succeeded" });
+    assert.equal(cost?.reported, null);
+  }
 });

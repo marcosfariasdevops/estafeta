@@ -13,6 +13,10 @@ import { check, InputError } from "../validation.ts";
 /** What a turn needs to know to compute its cost. */
 export interface Pricing {
   billing: Billing;
+  /** The version of the table. */
+  version: string;
+  /** The backend and its plan: limits of two of them cannot be added. */
+  account: string;
   /** Whether a flat plan may charge after its limit. */
   mayOverflow: boolean;
   /** Absent when the table has no price for the model. */
@@ -32,6 +36,15 @@ export function loadPrices(): Prices {
 export function validatePrices(value: unknown): Prices {
   const problems = check("prices", value, { trusted: true });
   const prices = value as Prices;
+  if (!problems.length)
+    for (const [name, { models }] of Object.entries(prices.backends))
+      for (const [model, { peak }] of Object.entries(models))
+        for (const { from, to } of peak?.hours ?? [])
+          if (from >= to)
+            problems.push({
+              key: `backends.${name}.models.${model}.peak`,
+              message: `${from} to ${to} must be a range within one day`,
+            });
   if (!problems.length && prices.version !== versionOf(prices.backends))
     problems.push({
       key: "version",
@@ -86,6 +99,8 @@ export function pricingOf(
   const windows = list?.windows;
   return {
     billing,
+    version: prices.version,
+    account: JSON.stringify([backend.name, plan]),
     mayOverflow: billing === "flat" && overflow !== "refuse",
     ...(list && price && { price: { currency: list.currency, model: price } }),
     ...(limit !== undefined &&

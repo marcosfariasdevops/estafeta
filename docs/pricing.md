@@ -24,7 +24,7 @@ The script fetches every source, writes the table again and prints the diff. It 
 
 `scripts/check/prices.ts` runs in the gate. It warns when an entry is older than 30 days, and fails when a profile in `examples/profiles.toml` has no price.
 
-To add a source, add it to `pricing/sources.toml`. The provider names of [models.dev](https://models.dev) work with the `models.dev` parser. Anything else needs its own parser in `scripts/dev/prices.ts` and a saved page in `tests/pricing/fixtures/`.
+To add a source, add it to `pricing/sources.toml`. The `models.dev` parser reads the providers of [models.dev](https://models.dev), except those with a price that the table cannot hold, such as one for reasoning. Anything else needs its own parser in `scripts/dev/prices.ts` and a saved page in `tests/pricing/fixtures/`.
 
 ## Cost
 
@@ -33,19 +33,20 @@ To add a source, add it to `pricing/sources.toml`. The provider names of [models
 | `free` | 0 | none |
 | `metered` | tokens × prices | none |
 | `flat`, `overflow = "refuse"` | 0 | metered-equivalent cost ÷ limit of the plan |
-| `flat`, any other `overflow` | 0 only when the plan had room before and after the run, else unknown | the same |
+| `flat`, any other `overflow` | 0 only when the plan was below its limit before and after the run and no quota window was reset in between, else unknown | the same |
 
-Every kind also has a metered-equivalent cost: what the tokens cost at the prices of the entry. The quota fraction needs `plan` in the backend, with a name that the table has.
+Every kind also has a metered-equivalent cost: what the tokens cost at the prices of the entry. The quota fraction needs `plan` in the backend, with a name that the table has. It is unknown when a run used more than one plan.
 
 A cost is unknown when the model has no price, or when the input or the output is. In these cases it is a **lower bound** at the cheapest price that is possible:
 
 - the input or the output is a lower bound, or nobody knows how much of the input came from the cache;
+- the turn wrote to the cache: the table has only the lowest price, and a write that lasts longer costs more;
+- the turn was cancelled or failed;
 - the turn crosses the start or the end of the peak hours;
 - the input of the whole turn is above the size where a request costs more, and the harness does not show each request.
 
 ## Known limits
 
-- The table has one price for cache writes, the one of the shortest lifetime. A harness that asks for a longer one pays more.
 - DeepSeek charges no peak price on Chinese public holidays. The table does not know them, so the cost is up to twice as high on those days.
 - Fees of tools, such as a web search, are not included.
 - A model id that a service accepts but does not list, such as `deepseek-v4-flash` on the DeepSeek API, has no price.

@@ -148,6 +148,112 @@ test("a source that changed its shape is refused", async () => {
     );
 });
 
+test("each login has the prices of its provider", () => {
+  const prices = loadPrices();
+  const backend = {
+    name: "login",
+    provider: "x",
+    billing: "flat" as const,
+    needsAuthorization: true,
+  };
+  for (const [harness, provider] of [
+    ["codex", "openai"],
+    ["claude", "anthropic"],
+    ["antigravity", "google"],
+  ] as const) {
+    const models = prices.backends[provider]?.models ?? {};
+    const [model = ""] = Object.keys(models);
+    const { price } = pricingOf(prices, { harness, model, backend });
+    assert.equal(price?.model, models[model]);
+  }
+});
+
+test("a price or a condition that the parser does not know is refused", async () => {
+  type Json = ReturnType<typeof JSON.parse>;
+  const changed = (name: string, change: (page: Json) => void) => {
+    const page = JSON.parse(fixture(name));
+    change(page);
+    return JSON.stringify(page);
+  };
+  const go = (change: (flash: Json, luna: Json) => void) => ({
+    "https://go.test/models": changed("opencode-go.json", ({ data }) => {
+      const find = (id: string) => data.find((model: Json) => model.id === id);
+      change(find("deepseek-v4.1-flash"), find("gpt-5.6-luna"));
+    }),
+  });
+  const dev = (change: (cost: Json) => void) => ({
+    "https://models.test/": changed("models-dev.json", ({ openai }) =>
+      change(openai.models["gpt-5.6-luna"].cost),
+    ),
+  });
+  const page = (name: string, from: string, to: string) => {
+    const text = fixture(name);
+    assert.ok(text.includes(from), from);
+    return text.replace(from, to);
+  };
+  const deepseek = (from: string, to: string) => ({
+    "https://deepseek.test/": page("deepseek-html.txt", from, to),
+  });
+  const docs = (from: string, to: string) => ({
+    "https://go.test/docs": page("opencode-go-html.txt", from, to),
+  });
+  const hours = (gte: string, lt: string) => [
+    { all: [{ utc_hours: { gte } }, { utc_hours: { lt } }] },
+  ];
+  const cases: [Record<string, string>, RegExp][] = [
+    [go(({ cost }) => (cost.request = 1)), /unknown key request/],
+    [go(({ cost }) => (cost.text.discount = 1)), /unknown key discount/],
+    [go(({ cost }) => (cost.text.input.unit = "1K")), /unknown key unit/],
+    [go(({ cost }) => (cost.text.input.cache.keep = 1)), /unknown key keep/],
+    [go(({ cost }) => (cost.text.output.reasoning = 1)), /key reasoning/],
+    [
+      go(({ go: plans }) => delete plans.monthly_usage),
+      /without monthly_usage/,
+    ],
+    [go(({ cost }) => cost.multipliers.push({})), /more than one multiplier/],
+    [go(({ cost }) => (cost.multipliers[0].only = 1)), /unknown key only/],
+    [go(({ cost }) => (cost.multipliers[0].when.region = 1)), /key region/],
+    [
+      go(({ cost }) => (cost.multipliers[0].when.utc_days.except = [])),
+      /unknown key except/,
+    ],
+    [
+      go(({ cost }) => cost.multipliers[0].when.any[0].all.push({})),
+      /unknown|more than two limits/,
+    ],
+    [
+      go(
+        ({ cost }) => (cost.multipliers[0].when.any = hours("22:00", "02:00")),
+      ),
+      /22:00 to 02:00 must be a range within one day/,
+    ],
+    [
+      go((_, { cost }) => (cost.text.input.overrides[0].when.tier = 1)),
+      /unknown key tier/,
+    ],
+    [
+      go((_, { cost }) => (cost.text.output.overrides[0].unit = 1)),
+      /unknown key unit/,
+    ],
+    [dev((cost) => (cost.reasoning = 9)), /reasoning has its own price/],
+    [dev((cost) => (cost.multipliers = [])), /unknown key multipliers/],
+    [dev((cost) => (cost.tiers[0].tier.type = "output")), /tier by output/],
+    [dev((cost) => (cost.tiers[0].tier.min = 1)), /unknown key min/],
+    [dev((cost) => delete cost.tiers), /without its tier/],
+    [
+      deepseek("through Friday", "through Friday and Sunday"),
+      /nothing matches/,
+    ],
+    [deepseek("excluding Chinese", "including Chinese"), /nothing matches/],
+    [deepseek("per 1M tokens", "per 1K tokens"), /nothing matches/],
+    [deepseek("OFF-PEAK", "ALL DAY"), /cannot read/],
+    [docs("per 1M tokens", "per 1K tokens"), /nothing matches/],
+    [docs("monthly allowance.", "monthly allowance on Go."), /nothing matches/],
+  ];
+  for (const [i, [changes, message]] of cases.entries())
+    await assert.rejects(build(changes), message, `case ${i}`);
+});
+
 test("the table in the repository is valid, and its version is of its prices", () => {
   const prices = loadPrices();
   const changed = structuredClone(prices);
@@ -194,6 +300,8 @@ test("a session finds its prices and the limits of its plan", async () => {
   const harness = "deepseek-harness";
   assert.deepEqual(pricingOf(prices, { harness, model, backend }), {
     billing: "flat",
+    version: prices.version,
+    account: '["go","go"]',
     mayOverflow: false,
     price: {
       currency: "USD",
@@ -207,7 +315,19 @@ test("a session finds its prices and the limits of its plan", async () => {
     model,
     backend: { ...bare, overflow: "unknown" },
   });
-  assert.deepEqual(unknown, { billing: "flat", mayOverflow: true });
+  assert.deepEqual(unknown, {
+    billing: "flat",
+    version: prices.version,
+    account: '["go",null]',
+    mayOverflow: true,
+  });
+  // a service without `pricing` does not get the prices of the harness
+  const service = pricingOf(prices, {
+    harness: "codex",
+    model: "gpt-5.6-luna",
+    backend: { ...bare, billing: "metered" },
+  });
+  assert.equal(service.price, undefined);
   const { endpoint, ...login } = bare;
   const own = pricingOf(prices, {
     harness: "opencode",

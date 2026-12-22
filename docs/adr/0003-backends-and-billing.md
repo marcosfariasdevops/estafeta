@@ -48,7 +48,7 @@ The model and the effort go through ACP session options, as they do without a ba
 
 - `metered` needs an explicit opt-in from the caller for each run. A profile, a contract, a fallback or a review cannot give it. Without it, the run is refused before the harness starts.
 - A `flat` backend can turn into a metered one when its limit is reached: OpenCode Go does so when "Use balance" is on, and no API tells estafeta whether it is. So only `overflow = "refuse"` runs without the opt-in; `metered` and `unknown` need it. The error tells the user to look at the setting of the account and to write the answer in the configuration, once.
-- When a plan with overflow was at its limit before or after a run, or estafeta cannot read the limit, the metered cost of that run is `unknown`, not the 0 that ADR 0004 gives a `flat` run.
+- When a plan with overflow was at its limit before or after a run, a quota window was reset during it, or estafeta cannot read the limit, the metered cost of that run is `unknown`, not the 0 that ADR 0004 gives a `flat` run.
 - Where a usage endpoint exists, the executor reads it before the run and does not start on a `flat` backend whose limit is reached. The endpoint of Go gives whole percents, so it is a check and not a measure of one run.
 - The price that a harness reports is stored but never used as the cost. On Go, Claude Code reported more than 30 times the list price.
 

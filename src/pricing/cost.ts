@@ -46,6 +46,9 @@ export function costOf(
   if (read > 0 && rates.cache_read === undefined) return undefined;
   if (write > 0 && rates.cache_write === undefined) return undefined;
 
+  // the table has the lowest price of a write; one that lasts longer costs more
+  if (write > 0) lower = true;
+
   const possible = [rates.input];
   for (const [count, rate] of [
     [cache_read, rates.cache_read],

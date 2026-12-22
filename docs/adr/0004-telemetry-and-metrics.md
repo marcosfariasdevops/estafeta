@@ -59,6 +59,7 @@ Rules:
 - A number without a source is rejected.
 - The source is stored next to the number, for example `gen_ai.usage.input_tokens` and `estafeta.usage.input_tokens.source`.
 - An estimated input count is a **lower bound**, because the harness adds a system prompt, tool definitions and repeated context that estafeta cannot see. An estimated output count is a lower bound too when the harness does not stream the reasoning. Anything derived from a lower bound carries the same mark.
+- The counts of a turn or a model call that did not end as `ok` are lower bounds, because a harness that stops early can miss tokens or send zeros.
 - When sources overlap, `reported` wins over `backend`, and `backend` over `estimated`. A `backend` number is used only when it can be tied to this run; an account total that other sessions also change cannot.
 - Input includes cache reads and cache writes, and output includes reasoning, as in the OpenTelemetry definitions. Adapters differ, so each adapter's fields are normalized before they are recorded. The spikes record what each adapter means by its fields.
 - A cumulative session count, of tokens or of cost, is turned into a turn count by subtracting the previous value. The previous value of the first turn in a new session is 0. If an earlier turn is unknown, the next one is unknown too.
@@ -91,9 +92,9 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 
 The usage endpoint of a flat plan returns an account total. The quota fraction is the difference between the readings before and after the run, and it is `unknown` when another session may have used the plan in between.
 
-A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_had_room` when no plan was at its limit before or after it, and the cost of those turns is then 0. The quota windows are five hours, a week and a month.
+A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_stayed_below_limit` when every plan was below its limit before and after it and no quota window was reset in between; the cost of those turns is then 0. The quota windows are five hours, a week and a month.
 
-Where a detail that changes the price is missing, such as the part of the input that came from the cache, the cheapest price that is possible applies and the cost is a lower bound. [pricing.md](../pricing.md) lists the cases.
+Where a detail that changes the price is missing, such as the part of the input that came from the cache, the cheapest price that is possible applies and the cost is a lower bound. The one exception is a public holiday without peak hours, which the table does not know. [pricing.md](../pricing.md) lists the cases. A cost from estimated tokens is as uncertain as they are: its reader has to look at the sources of the tokens.
 
 The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
 

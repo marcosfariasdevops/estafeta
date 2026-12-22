@@ -1401,13 +1401,13 @@ export interface SpanAttributes {
   "estafeta.cost.metered_equivalent"?: number;
   "estafeta.cost.metered_equivalent.lower_bound"?: true;
   /**
-   * On a turn of a flat plan that may charge after its limit. The metered cost is then 0 only if the plan had room.
+   * On a turn of a flat plan that may charge after its limit. The metered cost is then 0 only if the plan stayed below it.
    */
   "estafeta.cost.may_overflow"?: true;
   /**
-   * On the run: no plan was at its limit before or after it.
+   * On the run: every plan was below its limit before and after it, and no quota window was reset in between.
    */
-  "estafeta.cost.plan_had_room"?: true;
+  "estafeta.cost.plan_stayed_below_limit"?: true;
   /**
    * What the agent says. Never used as the cost.
    */
