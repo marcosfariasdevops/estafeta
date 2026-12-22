@@ -1,6 +1,6 @@
-import { realpathSync } from "node:fs";
+import { readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { InputError } from "./validation.ts";
 
 /** A base directory of the XDG specification, which says to ignore a relative value. */
@@ -25,22 +25,33 @@ export function configFile(): string {
 
 /**
  * Where the configuration is: its directory, the default one, and what they
- * link to. Of a linked file only the file counts, because it can lie in a
- * repository of dotfiles.
+ * link to, each link on the way included. Of a linked file only the file
+ * counts, because it can lie in a repository of dotfiles.
  */
 export function configPaths(): string[] {
   const file = configFile();
   const paths = [configDir(), dirname(file)];
-  for (const path of [file, configDir()])
-    try {
-      paths.push(realpathSync(path));
-    } catch {
-      // it does not exist
-    }
+  for (const path of [file, configDir()]) paths.push(...followLinks(path));
   // a file inside one of the directories needs no entry of its own
   return [...new Set(paths)].filter(
     (path) => !paths.some((other) => path.startsWith(`${other}/`)),
   );
+}
+
+/** The real place of every link that leads from this path, and of its end. */
+function followLinks(path: string): string[] {
+  const found = new Set<string>();
+  try {
+    for (let next = path; ; ) {
+      const place = join(realpathSync(dirname(next)), basename(next));
+      if (found.has(place)) break;
+      found.add(place);
+      next = resolve(dirname(place), readlinkSync(place));
+    }
+  } catch {
+    // the end: not a link, or it does not exist
+  }
+  return [...found];
 }
 
 /** Where estafeta keeps the ledger, traces and locks. */

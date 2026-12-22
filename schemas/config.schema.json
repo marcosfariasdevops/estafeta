@@ -470,9 +470,9 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "description": "an absolute path or glob, or one that starts with \"~/\"",
+            "description": "an absolute path or glob, or one that starts with \"~/\", without \"..\", braces or brackets (\"?\" stands for any character)",
             "type": "string",
-            "pattern": "^(/|~/)[^\\p{Cc}\\p{Zl}\\p{Zp}]*$",
+            "pattern": "^(?!.*/\\.\\.(/|$))(/|~/)[^\\p{Cc}\\p{Zl}\\p{Zp}{}\\[\\]]*$",
             "maxLength": 4096
           }
         },
@@ -482,9 +482,9 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "description": "a host and a path, such as \"github.com/acme/*\", without a scheme or user",
+            "description": "a host and a path, such as \"github.com/acme/*\", without a scheme, user, braces or brackets; a host without a dot needs a wildcard, as in \"*/acme/*\"",
             "type": "string",
-            "pattern": "^[^/:@\\s]+(/[^/:\\s]+)*$",
+            "pattern": "^(?=[^/]*[.*])[^/:@\\s{}\\[\\]]+(/[^/:\\s{}\\[\\]]+)*$",
             "maxLength": 500
           }
         },

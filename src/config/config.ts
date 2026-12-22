@@ -99,13 +99,15 @@ function findConflicts(config: Config): Problem[] {
       if (!Object.hasOwn(profiles, fallback))
         add(`${key}.fallbacks[${i}]`, "names a profile that does not exist");
   }
-  const providers = new Set([
-    "deepseek",
-    ...Object.values(harnesses).flatMap(({ login }) => login?.provider ?? []),
-    ...Object.keys(backends).flatMap(
-      (name) => findService(config, name)?.provider ?? [],
-    ),
-  ]);
+  const providers = new Set(
+    [
+      "deepseek",
+      ...Object.values(harnesses).flatMap(({ login }) => login?.provider ?? []),
+      ...Object.keys(backends).flatMap(
+        (name) => findService(config, name)?.provider ?? [],
+      ),
+    ].map((name) => name.toLowerCase()),
+  );
   providers.delete("unknown");
   for (const [name, rule] of Object.entries(config.privacy ?? {})) {
     const key = `privacy.${name}`;
@@ -119,7 +121,7 @@ function findConflicts(config: Config): Problem[] {
     // a typing error in a name would silently let the code out
     for (const field of ["allow", "deny"] as const)
       for (const [i, provider] of (rule[field] ?? []).entries())
-        if (!providers.has(provider))
+        if (!providers.has(provider.toLowerCase()))
           add(
             `${key}.${field}[${i}]`,
             `"${provider}" is not a provider; known: ${[...providers].sort().join(", ")}`,
@@ -135,7 +137,7 @@ function holdsSecret(text: string): boolean {
     /(^|[^A-Za-z0-9])(sk[-_]|gsk_|hf_|gh[opsur]_|github_pat_|xox[a-z]-|AIza|AKIA|eyJ)/.test(
       text,
     ) ||
-    /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=[^\s$/\d]/i.test(
+    /\bbearer\s+[^\s$]|\bbasic\s+[a-z0-9+/]+=|(key|token|secret|password)=(?!\d+(?![\w-]))[^\s$/]/i.test(
       text,
     )
   );
