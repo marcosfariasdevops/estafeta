@@ -22,8 +22,9 @@ pricing = "deepseek"
 protocols = { openai-chat = "", anthropic-messages = "/anthropic" }
 
 # The name of a harness stands for its own login.
-[backends.codex]
-overflow = "refuse" # only when the account has no credits to spend after its limit
+# Without this, a run needs --allow-metered, because it could spend credits.
+# [backends.codex]
+# overflow = "refuse" # only when the account has no credits to spend after its limit
 
 [profiles.daily]
 harness = "deepseek-harness"
