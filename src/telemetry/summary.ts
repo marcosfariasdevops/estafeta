@@ -1,11 +1,13 @@
 import type {
   RunContext,
   RunSummary,
+  SpanAttributes,
   SpanName,
   ToolTotals,
   TraceRecord,
   TraceSpan,
 } from "../generated/schemas.ts";
+import { type Amount, addAmounts } from "../pricing/cost.ts";
 import { type Metric, metrics, totalTokens, usageSpans } from "./usage.ts";
 
 const second = 1e9;
@@ -69,7 +71,7 @@ export function summarize(records: TraceRecord[]): RunSummary {
     observations: counted("estafeta.run.observations"),
     rounds: named("round").length,
     context: { ...header.context, ...run?.context } as RunContext,
-    ...((turns.length > 0 || !run) && { usage }),
+    ...((turns.length > 0 || !run) && { usage, cost: costTotals(turns, run) }),
     seconds: {
       wall: ifEnded(run && seconds(run)),
       session: ifEnded(sessionSeconds(spans)),
@@ -166,3 +168,59 @@ function toolTotals(spans: TraceSpan[]): Record<string, ToolTotals> {
   }
   return totals;
 }
+
+/** The costs of a run. What nobody knows is null, as is every cost of an interrupted run. */
+function costTotals(
+  turns: TraceSpan[],
+  run: TraceSpan | undefined,
+): NonNullable<RunSummary["cost"]> {
+  const all = turns.map(({ attributes }) => attributes);
+  const ofRun = run?.attributes ?? {};
+  /** One currency for every turn that has one, or none. */
+  const same = (key: CurrencyKey) => {
+    const [first, ...others] = new Set(all.flatMap((turn) => turn[key] ?? []));
+    return others.length ? undefined : first;
+  };
+  const currency = same("estafeta.cost.currency");
+  const mixed = all.some((turn) => turn["estafeta.cost.currency"]) && !currency;
+  const sum = (key: CostKey, otherwise?: (turn: SpanAttributes) => boolean) => {
+    if (!run || mixed) return null;
+    const amounts = all.map((turn): Amount | undefined => {
+      const value = turn[key];
+      if (value === undefined) return otherwise?.(turn) ? { value: 0 } : value;
+      return {
+        value,
+        ...(turn[`${key}.lower_bound`] && { lower_bound: true }),
+      };
+    });
+    return addAmounts(amounts) ?? null;
+  };
+  const reportedIn = same("estafeta.cost.reported.currency");
+  const reported = addAmounts(
+    all.map(({ "estafeta.cost.reported": value }) =>
+      value === undefined ? undefined : { value },
+    ),
+  );
+  const quota = ofRun["estafeta.cost.quota_fraction"];
+  return {
+    ...(run && currency && { currency }),
+    metered: sum(
+      "estafeta.cost.metered",
+      (turn) =>
+        Boolean(turn["estafeta.cost.may_overflow"]) &&
+        Boolean(ofRun["estafeta.cost.plan_stayed_below_limit"]),
+    ),
+    metered_equivalent: sum("estafeta.cost.metered_equivalent"),
+    reported:
+      run && reported && reportedIn
+        ? { value: reported.value, currency: reportedIn }
+        : null,
+    quota_fraction: quota ?? null,
+    ...(ofRun["estafeta.cost.quota_fraction.lower_bound"] && {
+      quota_fraction_is_lower_bound: true,
+    }),
+  };
+}
+
+type CurrencyKey = "estafeta.cost.currency" | "estafeta.cost.reported.currency";
+type CostKey = "estafeta.cost.metered" | "estafeta.cost.metered_equivalent";

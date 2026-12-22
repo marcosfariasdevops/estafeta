@@ -1,0 +1,24 @@
+# Where the prices come from. Update the table with: sh scripts/dev/prices.sh
+# The name of each source is the name that `pricing` of a backend uses.
+
+[opencode-go]
+parser = "opencode-go"
+url = "https://opencode.ai/inference/go/v1/models"
+plans = "https://opencode.ai/docs/go/" # price of each plan and its quota windows
+
+# models.dev has no peak hours for this one
+[deepseek]
+parser = "deepseek"
+url = "https://api-docs.deepseek.com/quick_start/pricing"
+
+[openai]
+parser = "models.dev"
+url = "https://models.dev/api.json"
+
+[anthropic]
+parser = "models.dev"
+url = "https://models.dev/api.json"
+
+[google]
+parser = "models.dev"
+url = "https://models.dev/api.json"

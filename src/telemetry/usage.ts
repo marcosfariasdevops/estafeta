@@ -96,6 +96,22 @@ export function usageSpans(
       : [turn];
   });
 }
+/** The total of every metric over these turns and their model calls. */
+export function countsOf(
+  turns: UsageSpan[],
+  calls: (turn: UsageSpan) => UsageSpan[],
+): Record<Metric, TokenCount> {
+  const count = (metric: Metric) =>
+    totalTokens(usageSpans(turns, calls, metric), metric);
+  return {
+    input: count("input"),
+    output: count("output"),
+    cache_read: count("cache_read"),
+    cache_write: count("cache_write"),
+    reasoning: count("reasoning"),
+  };
+}
+
 /** The rank of the weakest source of a metric in these spans. */
 function weakest(spans: UsageSpan[], metric: Metric): number {
   const found = totalTokens(spans, metric).sources;

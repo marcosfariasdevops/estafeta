@@ -375,6 +375,31 @@
           }
         }
       }
+    },
+    "currency": {
+      "description": "a currency code in capitals, such as USD",
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "quotaWindows": {
+      "title": "QuotaWindows",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["five_hours", "week", "month"],
+      "properties": {
+        "five_hours": {
+          "type": "number",
+          "minimum": 0
+        },
+        "week": {
+          "type": "number",
+          "minimum": 0
+        },
+        "month": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
     }
   }
 }
