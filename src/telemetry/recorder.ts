@@ -1,0 +1,339 @@
+import { appendFileSync, closeSync, mkdirSync, openSync } from "node:fs";
+import { join } from "node:path";
+import type {
+  ReviewOutcome,
+  RunContext,
+  RunStatus,
+  RunSummary,
+  SpanAttributes,
+  SpanName,
+  SpanStatus,
+  ToolKind,
+  TraceRecord,
+  TraceSpan,
+} from "../generated/schemas.ts";
+import { stateDir } from "../paths.ts";
+import { check, InputError } from "../validation.ts";
+import {
+  sessionSeconds,
+  summarize,
+  traceName,
+  unionSeconds,
+} from "./summary.ts";
+import { addUsage, type Counts } from "./usage.ts";
+
+/** Where each span may be (ADR 0004). */
+const parents: Record<SpanName, SpanName[]> = {
+  run: [],
+  jail_start: ["run", "round"],
+  adapter_start: ["run", "round"],
+  session_open: ["run", "round"],
+  round: ["run"],
+  turn: ["round"],
+  model_call: ["turn"],
+  tool_call: ["turn"],
+  permission_request: ["turn"],
+};
+
+export interface Options {
+  runId: string;
+  context: RunContext;
+  /** Values that must never be written, such as the key of the backend. */
+  secrets?: string[];
+  /** The task, only when the run opts in. */
+  brief?: string;
+  directory?: string;
+  /** Monotonic nanoseconds. */
+  clock?: () => bigint;
+}
+
+export interface Outcome {
+  status: RunStatus;
+  errorCode?: string;
+  reviewOutcome?: ReviewOutcome;
+  /** How many observations the agent sent. */
+  observations?: number;
+  /** What was learned during the run, such as the version of the adapter. */
+  context?: Partial<RunContext>;
+}
+
+type Counter =
+  | "estafeta.retries"
+  | "estafeta.rate_limits"
+  | "estafeta.fallbacks"
+  | "estafeta.fallbacks_refused"
+  | "estafeta.timeouts";
+
+/**
+ * Writes the trace of one run. Each line goes to the file as soon as its span
+ * ends, so the trace of a run that crashed can still be read.
+ */
+export class Recorder {
+  readonly file: string;
+  readonly run: Span;
+  readonly #options: Options;
+  readonly #clock: () => bigint;
+  readonly #start: bigint;
+  readonly #fd: number;
+  readonly #records: TraceRecord[] = [];
+  #spans = 0;
+
+  constructor(options: Options) {
+    const { runId, context, brief } = options;
+    const problems = check("common#/$defs/id", runId, { trusted: true });
+    if (problems.length) throw new InputError("run id", problems);
+    this.#options = options;
+    this.#clock = options.clock ?? process.hrtime.bigint;
+    const directory = options.directory ?? join(stateDir(), "traces");
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    this.file = join(directory, traceName(runId));
+    // "x": a run never writes over the trace of another one
+    this.#fd = openSync(this.file, "wx", 0o600);
+    this.#start = this.#clock();
+    this.write({
+      type: "header",
+      schema_version: 1,
+      trace_id: runId,
+      started_at: new Date().toISOString(),
+      context,
+      ...(brief !== undefined && { brief }),
+    });
+    this.run = new Span(this, "run");
+  }
+
+  /** Records the exit code of the jail that this jail_start span started. */
+  jailExit(jail: Span, code: number): void {
+    this.write({
+      type: "event",
+      trace_id: this.#options.runId,
+      name: "jail_exit",
+      span_id: jail.id,
+      time_ns: this.now(),
+      attributes: { "estafeta.exit_code": code },
+    });
+  }
+
+  /** Ends the run with every span that is still open, and returns its totals. */
+  finish(outcome: Outcome): RunSummary {
+    const { status, reviewOutcome, observations = 0, context } = outcome;
+    this.run.closeChildren();
+    this.run.set({
+      "estafeta.run.status": status,
+      "estafeta.run.review_outcome": reviewOutcome ?? "not_run",
+      "estafeta.run.observations": observations,
+      "estafeta.time.session": sessionSeconds(this.spans()),
+    });
+    if (context) this.run.describe(context);
+    this.run.end(
+      status === "succeeded"
+        ? "ok"
+        : status === "cancelled" || status === "interrupted"
+          ? "cancelled"
+          : "error",
+      outcome.errorCode,
+    );
+    closeSync(this.#fd);
+    return summarize(this.#records);
+  }
+
+  /** @internal */
+  now(): number {
+    return Number(this.#clock() - this.#start);
+  }
+
+  /** @internal */
+  nextId(): string {
+    return String(++this.#spans);
+  }
+
+  /** @internal The spans that ended so far. */
+  spans(): TraceSpan[] {
+    return this.#records.filter((record) => record.type === "span");
+  }
+
+  /** @internal Checks a line, takes the secrets out and writes it. */
+  write(record: TraceRecord): void {
+    const problems = check(`trace#/$defs/${record.type}`, record, {
+      trusted: true,
+    });
+    if (problems.length) throw new InputError("trace", problems);
+    const clean = redact(record, this.#options.secrets ?? []);
+    appendFileSync(this.#fd, `${JSON.stringify(clean)}\n`);
+    this.#records.push(clean);
+  }
+
+  /** @internal */
+  get traceId(): string {
+    return this.#options.runId;
+  }
+}
+
+/** One part of a run. Made by Recorder and by `child`. */
+export class Span {
+  readonly id: string;
+  readonly name: SpanName;
+  readonly #recorder: Recorder;
+  readonly #parent: Span | undefined;
+  readonly #start: number;
+  readonly #attributes: SpanAttributes = {};
+  #context: Partial<RunContext> | undefined;
+  readonly #open = new Set<Span>();
+  readonly #ended: TraceSpan[] = [];
+  #accepted: number | undefined;
+  #done = false;
+
+  /** @internal */
+  constructor(recorder: Recorder, name: SpanName, parent?: Span) {
+    this.#recorder = recorder;
+    this.name = name;
+    this.#parent = parent;
+    this.id = recorder.nextId();
+    this.#start = name === "run" ? 0 : recorder.now();
+  }
+
+  /** Starts a part of this span. */
+  child(name: SpanName, attributes: SpanAttributes = {}): Span {
+    this.#mustBeOpen();
+    if (!parents[name].includes(this.name))
+      throw new Error(`a ${name} span cannot be in a ${this.name} span`);
+    const span = new Span(this.#recorder, name, this);
+    span.set(attributes);
+    this.#open.add(span);
+    return span;
+  }
+
+  /** Starts a turn of the session that this session_open span opened. */
+  turn(session: Span): Span {
+    if (session.name !== "session_open")
+      throw new Error("a turn needs the session_open span of its session");
+    return this.child("turn", { "estafeta.session": session.id });
+  }
+
+  /** Starts a tool call or a permission request. A kind that ACP does not know is "other". */
+  tool(name: "tool_call" | "permission_request", kind: unknown): Span {
+    const known = !check("common#/$defs/toolKind", kind, { trusted: true })
+      .length;
+    return this.child(name, {
+      "estafeta.tool.kind": known ? (kind as ToolKind) : "other",
+    });
+  }
+
+  set(attributes: SpanAttributes): void {
+    this.#mustBeOpen();
+    Object.assign(this.#attributes, attributes);
+  }
+
+  /** What differs from the run in this part, such as the profile of a review. */
+  describe(context: Partial<RunContext>): void {
+    this.#mustBeOpen();
+    this.#context = { ...this.#context, ...context };
+  }
+
+  /** Adds token counts; the strongest source of each one stays. */
+  usage(counts: Counts, estimator?: string): void {
+    this.#mustBeOpen();
+    if (this.name !== "turn" && this.name !== "model_call")
+      throw new Error(`a ${this.name} span has no usage`);
+    addUsage(this.#attributes, counts, estimator);
+  }
+
+  /** Adds one to a counter of the run, or to the rate limits of a turn. */
+  count(counter: Counter): void {
+    const owner = counter === "estafeta.rate_limits" ? "turn" : "run";
+    if (this.name !== owner)
+      throw new Error(`${counter} is counted on the ${owner} span`);
+    this.set({ [counter]: (this.#attributes[counter] ?? 0) + 1 });
+  }
+
+  /** The transport accepted the prompt of this turn. */
+  promptAccepted(): void {
+    this.#accepted ??= this.#recorder.now();
+  }
+
+  /** A chunk of output or thought arrived. Only the first one after the prompt counts. */
+  outputArrived(): void {
+    const key = "estafeta.time.to_first_token";
+    if (this.#accepted === undefined || this.#attributes[key] !== undefined)
+      return;
+    this.set({ [key]: (this.#recorder.now() - this.#accepted) / 1e9 });
+  }
+
+  /** Ends the span and what is still open in it. Ending it again does nothing. */
+  end(status: SpanStatus = "ok", errorCode?: string): void {
+    if (this.#done) return;
+    this.closeChildren();
+    if (this.name === "turn") this.#measureTurn();
+    const span: TraceSpan = {
+      type: "span",
+      trace_id: this.#recorder.traceId,
+      id: this.id,
+      ...(this.#parent && { parent_id: this.#parent.id }),
+      name: this.name,
+      start_ns: this.#start,
+      end_ns: this.#recorder.now(),
+      status,
+      ...(errorCode !== undefined && { error_code: errorCode }),
+      ...(this.#context && { context: this.#context }),
+      attributes: this.#attributes,
+    };
+    this.#recorder.write(span);
+    this.#done = true;
+    this.#parent?.childEnded(this, span);
+  }
+
+  /** @internal */
+  closeChildren(): void {
+    for (const span of this.#open) span.end("cancelled");
+  }
+
+  /** @internal */
+  childEnded(child: Span, span: TraceSpan): void {
+    this.#open.delete(child);
+    if (this.name === "turn") this.#ended.push(span);
+  }
+
+  #measureTurn(): void {
+    const union = (name: SpanName) =>
+      unionSeconds(this.#ended.filter((span) => span.name === name));
+    this.set({
+      "estafeta.time.tool": union("tool_call"),
+      "estafeta.time.permission_wait": union("permission_request"),
+    });
+    // never taken from other times: an adapter without model calls leaves it unknown
+    if (!this.#ended.some(({ name }) => name === "model_call")) return;
+    const model = union("model_call");
+    this.set({ "estafeta.time.model": model });
+    const output = this.#attributes["gen_ai.usage.output_tokens"];
+    if (output === undefined || model === 0) return;
+    this.set({ "estafeta.output_tokens_per_second": output / model });
+    if (this.#attributes["estafeta.usage.output_tokens.lower_bound"])
+      this.set({ "estafeta.output_tokens_per_second.lower_bound": true });
+  }
+
+  #mustBeOpen(): void {
+    if (this.#done) throw new Error(`the ${this.name} span has ended`);
+  }
+}
+
+/** A copy without the secrets. The longest goes first, because one can hold another. */
+function redact<T>(value: T, secrets: string[]): T {
+  const known = secrets.filter(Boolean).toSorted((a, b) => b.length - a.length);
+  const clean = (item: unknown): unknown => {
+    if (typeof item === "string")
+      return known.reduce(
+        (text, secret) => text.replaceAll(secret, "[redacted]"),
+        item,
+      );
+    if (Array.isArray(item)) return item.map(clean);
+    if (typeof item === "object" && item !== null)
+      return Object.fromEntries(
+        Object.entries(item).map(([key, inner]) => [key, clean(inner)]),
+      );
+    return item;
+  };
+  // the other fields are made by estafeta
+  const cleaned = { ...value } as Record<string, unknown>;
+  for (const key of ["context", "attributes", "brief", "error_code"])
+    if (cleaned[key] !== undefined) cleaned[key] = clean(cleaned[key]);
+  return cleaned as T;
+}

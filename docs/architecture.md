@@ -122,6 +122,23 @@ Resolving a profile for a session kind (`locate`, `implement` or `review`) gives
 - **Skills.** Every rule that matches applies on top of the profile. A review session gets neither the skills of the profile nor those of a rule without `kinds`, only those of rules that name `review`. `exclude` wins over `active`, and `active` over `available`. The glob for `model` also matches the part after the last `/`, so `deepseek-*` covers `opencode-go/deepseek-v4.1-flash`.
 - **Endpoint.** The harness takes the first protocol it knows among those of the backend. OpenCode reaches its own services without one, and with a backend its model must start with `opencode-go/`, and Antigravity uses only its login.
 
+## Traces
+
+Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/state` by default), readable only by its owner. Every line matches [`schemas/trace.schema.json`](../schemas/trace.schema.json); the names and rules come from [ADR 0004](adr/0004-telemetry-and-metrics.md).
+
+| Line | Holds |
+| --- | --- |
+| `header`, first | `schema_version`, the run id as `trace_id`, the wall-clock start and the context: contract, profile, harness, backend, model, versions and skills |
+| `span`, when it ends | `id`, `parent_id`, `name`, `start_ns` and `end_ns` since the start of the run, `status`, `error_code`, attributes, and a `context` with what differs from the header |
+| `event` | `jail_exit`, with the exit code of the jail and the id of its `jail_start` span |
+
+- The `run` span is the last line. A trace without it belongs to a run that was interrupted.
+- A turn names the `session_open` span of its session in `estafeta.session`.
+- A token count always has its source next to it, and an unknown one has no number.
+- Known secrets are replaced by `[redacted]`. There is no field for prompts, model text, tool titles or error messages. The header holds the brief only when the run opts in.
+
+`src/telemetry/` has the recorder that writes these lines, the reader, and `summarize`, which builds the run summary ([`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json)) from them. A summary can therefore be built again from its trace. A time that nobody knows is `null` there. In the summary of an interrupted run, all times and tokens are unknown and the counters hold what was seen.
+
 ## Glossary
 
 ### Work

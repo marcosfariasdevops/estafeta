@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/run-summary.schema.json",
+  "title": "RunSummary",
+  "description": "Totals of one run, built from its trace (ADR 0004).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "run_id",
+    "trace",
+    "started_at",
+    "status",
+    "review_outcome",
+    "observations",
+    "context",
+    "seconds",
+    "output_tokens_per_second",
+    "tools",
+    "permission_denials",
+    "reliability"
+  ],
+  "properties": {
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "run_id": {
+      "$ref": "common.schema.json#/$defs/id"
+    },
+    "trace": {
+      "description": "File name in the directory of the traces. The summary survives the file.",
+      "type": "string",
+      "pattern": "^[a-z0-9-]+\\.jsonl$"
+    },
+    "started_at": {
+      "type": "string"
+    },
+    "status": {
+      "$ref": "common.schema.json#/$defs/runStatus"
+    },
+    "error_code": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "review_outcome": {
+      "$ref": "common.schema.json#/$defs/reviewOutcome"
+    },
+    "observations": {
+      "description": "How many the agent sent.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "context": {
+      "$ref": "common.schema.json#/$defs/runContext",
+      "required": [
+        "estafeta.contract.id",
+        "estafeta.contract.kind",
+        "estafeta.profile",
+        "gen_ai.agent.name",
+        "estafeta.backend",
+        "estafeta.billing",
+        "gen_ai.request.model",
+        "estafeta.version.estafeta"
+      ]
+    },
+    "usage": {
+      "description": "Tokens of all turns. Absent when no turn ran.",
+      "$ref": "common.schema.json#/$defs/usage"
+    },
+    "seconds": {
+      "title": "RunSeconds",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "wall",
+        "session",
+        "jail_start",
+        "adapter_start",
+        "session_open",
+        "to_first_token",
+        "model",
+        "tool",
+        "permission_wait"
+      ],
+      "properties": {
+        "wall": {
+          "description": "The whole run. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "session": {
+          "description": "From opening each session to the end of its last turn. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "jail_start": {
+          "description": "Starting the jails. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "adapter_start": {
+          "description": "Starting the adapters. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "session_open": {
+          "description": "Opening the sessions. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "to_first_token": {
+          "description": "From each accepted prompt to its first output. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "model": {
+          "description": "Model calls, when the adapter shows them. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "tool": {
+          "description": "Tool calls; overlapping ones count once. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "permission_wait": {
+          "description": "Waiting for permission answers; overlapping ones count once. Null when unknown.",
+          "type": ["number", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "output_tokens_per_second": {
+      "description": "Output tokens per second of model time. Null when unknown.",
+      "type": ["number", "null"],
+      "minimum": 0
+    },
+    "output_rate_is_lower_bound": {
+      "const": true
+    },
+    "tools": {
+      "description": "Totals per ACP tool kind.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "common.schema.json#/$defs/toolKind"
+      },
+      "additionalProperties": {
+        "title": "ToolTotals",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["calls", "failures", "denials", "seconds"],
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "failures": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "denials": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "permission_denials": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "reliability": {
+      "title": "Reliability",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "retries",
+        "rate_limits",
+        "fallbacks",
+        "fallbacks_refused",
+        "timeouts",
+        "exit_codes"
+      ],
+      "properties": {
+        "retries": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "rate_limits": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fallbacks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "fallbacks_refused": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "timeouts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "exit_codes": {
+          "description": "One per jail.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        }
+      }
+    }
+  }
+}
