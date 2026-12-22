@@ -363,19 +363,33 @@ test("a turn that did not end well has a lower bound as its cost", () => {
   });
 });
 
-test("a cancelled turn has a lower bound even when its calls are complete", () => {
-  const recorder = start();
-  const session = recorder.run.child("session_open");
-  const turn = recorder.run.child("round").turn(session, metered);
-  const call = turn.child("model_call");
-  call.usage(use);
-  call.end();
-  turn.end("cancelled");
-  assert.deepEqual(recorder.finish({ status: "cancelled" }).cost?.metered, {
-    value: 0.0116,
-    lower_bound: true,
+for (const status of ["cancelled", "error"] as const)
+  test(`a turn that ended as ${status} has a lower bound even when its calls are complete`, () => {
+    const recorder = start();
+    const session = recorder.run.child("session_open");
+    const turn = recorder.run.child("round").turn(session, metered);
+    const call = turn.child("model_call");
+    call.usage(use);
+    call.end();
+    turn.end(status);
+    const { cost, usage, ...summary } = recorder.finish({ status: "failed" });
+    assert.deepEqual(cost?.metered, { value: 0.0116, lower_bound: true });
+    for (const metric of ["input", "output", "cache_read"] as const)
+      assert.deepEqual(usage?.[metric], {
+        value: use[metric].value,
+        sources: ["reported"],
+        lower_bound: true,
+      });
+    assert.equal(summary.output_rate_is_lower_bound, true);
+    const written = readTrace(recorder.file).find(
+      (record) => record.type === "span" && record.name === "turn",
+    );
+    assert.ok(written?.type === "span");
+    assert.equal(
+      written.attributes["estafeta.output_tokens_per_second.lower_bound"],
+      true,
+    );
   });
-});
 
 test("a call that failed makes the cost of a good turn a lower bound", () => {
   const recorder = start();

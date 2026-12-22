@@ -469,7 +469,7 @@ export class Span {
       });
     }
     if (this.name === "turn") {
-      this.#measureTurn();
+      this.#measureTurn(status);
       this.#priceTurn(status === "ok");
     }
     if (this.name === "permission_request")
@@ -512,7 +512,7 @@ export class Span {
     });
   }
 
-  #measureTurn(): void {
+  #measureTurn(status: SpanStatus): void {
     const union = (name: SpanName) =>
       unionSeconds(this.#ended.filter((span) => span.name === name));
     this.set({
@@ -524,7 +524,7 @@ export class Span {
     const model = union("model_call");
     this.set({ "estafeta.time.model": model });
     const calls = this.#ended.filter(({ name }) => name === "model_call");
-    const turn = { id: this.id, attributes: this.#attributes };
+    const turn = { id: this.id, attributes: this.#attributes, status };
     const output = totalTokens(
       usageSpans([turn], () => calls, "output"),
       "output",

@@ -83,6 +83,7 @@ export function addUsage(
 /**
  * The spans that hold a metric of these turns: the turn, or its model calls
  * when only they have a number or when each of theirs has a stronger source.
+ * The calls of a turn that did not end as ok are lower bounds: one can be missing.
  */
 export function usageSpans(
   turns: UsageSpan[],
@@ -91,11 +92,17 @@ export function usageSpans(
 ): UsageSpan[] {
   return turns.flatMap((turn) => {
     const parts = calls(turn);
-    return parts.length && weakest(parts, metric) > weakest([turn], metric)
-      ? parts
-      : [turn];
+    if (!parts.length || weakest(parts, metric) <= weakest([turn], metric))
+      return [turn];
+    if ((turn.status ?? "ok") === "ok") return parts;
+    const mark = `estafeta.usage.${metrics[metric]}.lower_bound` as const;
+    return parts.map((call) => ({
+      ...call,
+      attributes: { ...call.attributes, [mark]: true },
+    }));
   });
 }
+
 /** The total of every metric over these turns and their model calls. */
 export function countsOf(
   turns: UsageSpan[],
@@ -118,7 +125,8 @@ function weakest(spans: UsageSpan[], metric: Metric): number {
   return Math.min(...found.map((source) => sources.indexOf(source)));
 }
 
-export type UsageSpan = Pick<TraceSpan, "id" | "attributes">;
+export type UsageSpan = Pick<TraceSpan, "id" | "attributes"> &
+  Partial<Pick<TraceSpan, "status">>;
 
 /** The sum of one metric over spans. It is known only when each part is. */
 export function totalTokens(spans: UsageSpan[], metric: Metric): TokenCount {
