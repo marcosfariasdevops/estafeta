@@ -78,7 +78,7 @@ Rules:
 | Cache write | token | `turn`, `model_call` | `gen_ai.usage.cache_write.input_tokens` |
 | Reasoning | token | `turn`, `model_call` | `gen_ai.usage.reasoning.output_tokens` |
 
-When both levels have numbers, a total uses the turns only, so nothing counts twice.
+When both levels have numbers, a total uses the turns only, so nothing counts twice. The exception is one count of one turn: when all its model calls have a stronger source for that count than the turn, or only they have it, their sum replaces the count of the turn.
 
 **Cost**
 
@@ -148,7 +148,7 @@ Quality against known answers belongs to the bench (milestone 7).
 The header of the trace and the summary hold what is needed to group runs:
 
 - contract id, kind, category and language; variant and trial id, when present;
-- profile, harness (`gen_ai.agent.name`), backend and billing;
+- profile, harness (`gen_ai.agent.name`), backend, provider (`gen_ai.provider.name`) and billing;
 - requested model (`gen_ai.request.model`), the model that answered when the adapter says it (`gen_ai.response.model`), and effort (`gen_ai.request.reasoning.level`);
 - versions of estafeta, acpx, adapter, harness, ai-jail, price table and tokenizer;
 - skills: name, SHA-256, `available` or `active`, and delivery mode.

@@ -165,6 +165,30 @@ export type Observations = Observation[];
  * How the review ended. "skipped": the contract asked for none. "not_run": the run ended before it.
  */
 export type ReviewOutcome = "approve" | "changes" | "unclear" | "skipped" | "not_run";
+/**
+ * How the review ended. "skipped": the contract asked for none. "not_run": the run ended before it.
+ */
+export type ReviewOutcome1 = "approve" | "changes" | "unclear" | "skipped" | "not_run";
+/**
+ * One line of a trace: the header first, then each span when it ends, so the run comes last (ADR 0004).
+ */
+export type TraceRecord = TraceHeader | TraceSpan | TraceEvent;
+export type SpanName =
+  | "run"
+  | "jail_start"
+  | "adapter_start"
+  | "session_open"
+  | "round"
+  | "turn"
+  | "model_call"
+  | "tool_call"
+  | "permission_request";
+export type SpanStatus = "ok" | "error" | "cancelled";
+/**
+ * The ACP kind of a tool. Never its title, which can hold paths, commands or model text.
+ */
+export type ToolKind =
+  "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
 
 export interface Schemas {
   "cli-profiles.schema.json": ProfileList;
@@ -174,6 +198,8 @@ export interface Schemas {
   "contract-locate.schema.json": LocateContract;
   "result-implement.schema.json": ImplementResult;
   "result-locate.schema.json": LocateResult;
+  "run-summary.schema.json": RunSummary;
+  "trace.schema.json": TraceRecord;
 }
 /**
  * Output of estafeta profiles --json.
@@ -766,4 +792,493 @@ export interface Location {
    */
   quote: string;
   why: string;
+}
+/**
+ * Totals of one run, built from its trace (ADR 0004). An interrupted run has null where only the end of the run could tell; other counts hold what was seen.
+ */
+export interface RunSummary {
+  /**
+   * Version of the format.
+   */
+  schema_version: 1;
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  run_id: string;
+  /**
+   * File name in the directory of the traces. The summary survives the file.
+   */
+  trace: string;
+  started_at: string;
+  status: RunStatus;
+  error_code?: string;
+  review_outcome?: ReviewOutcome1;
+  /**
+   * How many the agent sent.
+   */
+  observations: number | null;
+  context: RunContext;
+  usage?: Usage1;
+  seconds: RunSeconds;
+  /**
+   * Output tokens per second of model time. Null when unknown.
+   */
+  output_tokens_per_second: number | null;
+  output_rate_is_lower_bound?: true;
+  /**
+   * Totals per ACP tool kind.
+   */
+  tools: {
+    [k: string]: ToolTotals;
+  };
+  permission_denials: number;
+  reliability: Reliability;
+  /**
+   * Rounds that ended.
+   */
+  rounds: number;
+}
+/**
+ * What is needed to group runs (ADR 0004). The header holds what is known at the start; a span repeats what differs.
+ */
+export interface RunContext {
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  "estafeta.contract.id": string;
+  "estafeta.contract.kind": "locate" | "implement";
+  /**
+   * a short text on one line
+   */
+  "estafeta.contract.category"?: string;
+  /**
+   * a language name such as "typescript" or "c++", in lower case
+   */
+  "estafeta.contract.language"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.variant"?: string;
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  "estafeta.trial.id"?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "estafeta.profile": string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "gen_ai.agent.name": string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "estafeta.backend": string;
+  "estafeta.billing": "free" | "flat" | "metered";
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "gen_ai.provider.name"?: string;
+  /**
+   * a short text on one line
+   */
+  "gen_ai.request.model": string;
+  /**
+   * a model id without spaces, at most 128 characters
+   */
+  "gen_ai.response.model"?: string;
+  /**
+   * a short text on one line
+   */
+  "gen_ai.request.reasoning.level"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.estafeta": string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.acpx"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.adapter"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.harness"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.ai_jail"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.prices"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.tokenizer"?: string;
+  /**
+   * @maxItems 200
+   */
+  "estafeta.skills"?: SkillUse[];
+}
+export interface SkillUse {
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  name: string;
+  sha256: string;
+  mode: "available" | "active";
+  delivery: "native" | "inline";
+}
+/**
+ * Tokens of the whole run.
+ */
+export interface Usage1 {
+  input: TokenCount;
+  output: TokenCount;
+  cache_read?: TokenCount;
+  cache_write?: TokenCount;
+  reasoning?: TokenCount;
+}
+export interface RunSeconds {
+  /**
+   * The whole run. Null when unknown.
+   */
+  wall: number | null;
+  /**
+   * From opening each session to the end of its last turn. Null when unknown.
+   */
+  session: number | null;
+  /**
+   * Starting the jails. Null when unknown.
+   */
+  jail_start: number | null;
+  /**
+   * Starting the adapters. Null when unknown.
+   */
+  adapter_start: number | null;
+  /**
+   * Opening the sessions. Null when unknown.
+   */
+  session_open: number | null;
+  /**
+   * From each accepted prompt to its first output. Null when unknown.
+   */
+  to_first_token: number | null;
+  /**
+   * Model calls, when the adapter shows them. Null when unknown.
+   */
+  model: number | null;
+  /**
+   * Tool calls; overlapping ones count once. Null when unknown.
+   */
+  tool: number | null;
+  /**
+   * Waiting for permission answers; overlapping ones count once. Null when unknown.
+   */
+  permission_wait: number | null;
+}
+export interface ToolTotals {
+  calls: number;
+  failures: number;
+  denials: number;
+  seconds: number;
+}
+export interface Reliability {
+  retries: number | null;
+  rate_limits: number;
+  fallbacks: number | null;
+  fallbacks_refused: number | null;
+  timeouts: number | null;
+  /**
+   * One per jail.
+   */
+  exit_codes: number[];
+}
+export interface TraceHeader {
+  type: "header";
+  /**
+   * Version of the format.
+   */
+  schema_version: 1;
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  trace_id: string;
+  /**
+   * Wall clock, UTC.
+   */
+  started_at: string;
+  context: RunContext1;
+  /**
+   * Only when the run opts in.
+   */
+  brief?: string;
+}
+/**
+ * What is needed to group runs (ADR 0004). The header holds what is known at the start; a span repeats what differs.
+ */
+export interface RunContext1 {
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  "estafeta.contract.id": string;
+  "estafeta.contract.kind": "locate" | "implement";
+  /**
+   * a short text on one line
+   */
+  "estafeta.contract.category"?: string;
+  /**
+   * a language name such as "typescript" or "c++", in lower case
+   */
+  "estafeta.contract.language"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.variant"?: string;
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  "estafeta.trial.id"?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "estafeta.profile": string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "gen_ai.agent.name": string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "estafeta.backend": string;
+  "estafeta.billing": "free" | "flat" | "metered";
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "gen_ai.provider.name"?: string;
+  /**
+   * a short text on one line
+   */
+  "gen_ai.request.model": string;
+  /**
+   * a model id without spaces, at most 128 characters
+   */
+  "gen_ai.response.model"?: string;
+  /**
+   * a short text on one line
+   */
+  "gen_ai.request.reasoning.level"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.estafeta": string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.acpx"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.adapter"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.harness"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.ai_jail"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.prices"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.tokenizer"?: string;
+  /**
+   * @maxItems 200
+   */
+  "estafeta.skills"?: SkillUse[];
+}
+export interface TraceSpan {
+  type: "span";
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  trace_id: string;
+  id: string;
+  /**
+   * Every span but the run has one.
+   */
+  parent_id?: string;
+  name: SpanName;
+  /**
+   * Monotonic nanoseconds since the start of the run.
+   */
+  start_ns: number;
+  /**
+   * Monotonic nanoseconds since the start of the run.
+   */
+  end_ns: number;
+  status: SpanStatus;
+  /**
+   * a stable code in snake_case, never a message
+   */
+  error_code?: string;
+  context?: RunContext2;
+  attributes: SpanAttributes;
+}
+/**
+ * What is needed to group runs (ADR 0004). The header holds what is known at the start; a span repeats what differs.
+ */
+export interface RunContext2 {
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  "estafeta.contract.id"?: string;
+  "estafeta.contract.kind"?: "locate" | "implement";
+  /**
+   * a short text on one line
+   */
+  "estafeta.contract.category"?: string;
+  /**
+   * a language name such as "typescript" or "c++", in lower case
+   */
+  "estafeta.contract.language"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.variant"?: string;
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  "estafeta.trial.id"?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "estafeta.profile"?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "gen_ai.agent.name"?: string;
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "estafeta.backend"?: string;
+  "estafeta.billing"?: "free" | "flat" | "metered";
+  /**
+   * letters, digits, dots, hyphens and underscores, at most 64, starting with a letter or a digit
+   */
+  "gen_ai.provider.name"?: string;
+  /**
+   * a short text on one line
+   */
+  "gen_ai.request.model"?: string;
+  /**
+   * a model id without spaces, at most 128 characters
+   */
+  "gen_ai.response.model"?: string;
+  /**
+   * a short text on one line
+   */
+  "gen_ai.request.reasoning.level"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.estafeta"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.acpx"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.adapter"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.harness"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.ai_jail"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.prices"?: string;
+  /**
+   * a short text on one line
+   */
+  "estafeta.version.tokenizer"?: string;
+  /**
+   * @maxItems 200
+   */
+  "estafeta.skills"?: SkillUse[];
+}
+export interface SpanAttributes {
+  "gen_ai.usage.input_tokens"?: number;
+  "estafeta.usage.input_tokens.source"?: "reported" | "backend" | "estimated" | "unknown";
+  "estafeta.usage.input_tokens.lower_bound"?: true;
+  "gen_ai.usage.output_tokens"?: number;
+  "estafeta.usage.output_tokens.source"?: "reported" | "backend" | "estimated" | "unknown";
+  "estafeta.usage.output_tokens.lower_bound"?: true;
+  "gen_ai.usage.cache_read.input_tokens"?: number;
+  "estafeta.usage.cache_read.input_tokens.source"?: "reported" | "backend" | "estimated" | "unknown";
+  "estafeta.usage.cache_read.input_tokens.lower_bound"?: true;
+  "gen_ai.usage.cache_write.input_tokens"?: number;
+  "estafeta.usage.cache_write.input_tokens.source"?: "reported" | "backend" | "estimated" | "unknown";
+  "estafeta.usage.cache_write.input_tokens.lower_bound"?: true;
+  "gen_ai.usage.reasoning.output_tokens"?: number;
+  "estafeta.usage.reasoning.output_tokens.source"?: "reported" | "backend" | "estimated" | "unknown";
+  "estafeta.usage.reasoning.output_tokens.lower_bound"?: true;
+  /**
+   * a short text on one line
+   */
+  "estafeta.usage.estimator"?: string;
+  /**
+   * On a turn: the id of the session_open span of its session.
+   */
+  "estafeta.session"?: string;
+  "estafeta.time.session"?: number;
+  "estafeta.time.to_first_token"?: number;
+  "estafeta.time.model"?: number;
+  "estafeta.time.tool"?: number;
+  "estafeta.time.permission_wait"?: number;
+  "estafeta.output_tokens_per_second"?: number;
+  "estafeta.output_tokens_per_second.lower_bound"?: true;
+  "estafeta.tool.kind"?: ToolKind;
+  "estafeta.permission.outcome"?: "approved" | "denied" | "cancelled";
+  "estafeta.rate_limits"?: number;
+  "estafeta.retries"?: number;
+  "estafeta.fallbacks"?: number;
+  "estafeta.fallbacks_refused"?: number;
+  "estafeta.timeouts"?: number;
+  "estafeta.run.status"?: RunStatus;
+  "estafeta.run.review_outcome"?: ReviewOutcome;
+  "estafeta.run.observations"?: number;
+}
+export interface TraceEvent {
+  type: "event";
+  /**
+   * lower-case letters, digits and hyphens, at most 64, starting with a letter or a digit
+   */
+  trace_id: string;
+  name: "jail_exit";
+  /**
+   * The jail_start span.
+   */
+  span_id: string;
+  /**
+   * Monotonic nanoseconds since the start of the run.
+   */
+  time_ns: number;
+  attributes: {
+    "estafeta.exit_code": number;
+  };
 }
