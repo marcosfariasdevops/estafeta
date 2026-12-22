@@ -276,6 +276,31 @@ test("the default and the real directory of the configuration are protected", ()
       ),
       [],
     );
+    // a link on the way could be replaced to lead to other rules
+    mkdirSync(join(dir, "links"));
+    symlinkSync(
+      join(dir, "dotfiles", "profiles.toml"),
+      join(dir, "links", "middle.toml"),
+    );
+    symlinkSync(join("..", "links", "middle.toml"), join(dir, "config", "l"));
+    process.env.ESTAFETA_CONFIG = join(dir, "config", "l");
+    refused(
+      { ...locate, read: ["links"], targets: ["links"] },
+      "read[0]",
+      own,
+      dir,
+    );
+    // the same for a link to a directory above the file
+    mkdirSync(join(dir, "store"));
+    symlinkSync(join(dir, "store"), join(dir, "links", "store"));
+    symlinkSync(join(dir, "links", "store"), join(dir, "above"));
+    process.env.ESTAFETA_CONFIG = join(dir, "above", "profiles.toml");
+    refused(
+      { ...locate, read: ["links"], targets: ["links"] },
+      "read[0]",
+      own,
+      dir,
+    );
     process.env.ESTAFETA_CONFIG = "/other/profiles.toml";
     refused(
       { ...locate, read: ["config"], targets: ["config"] },

@@ -84,6 +84,19 @@ test("a harness's own login has a provider, a billing and an overflow", () => {
   assert.equal(backend("claude", "metered").overflow, undefined);
 });
 
+test("OpenCode names its provider only for its own models", () => {
+  for (const [model, provider] of [
+    ["opencode-go/deepseek-v4", "opencode"],
+    ["opencode/x", "opencode"],
+    ["anthropic/x", "unknown"],
+  ] as const) {
+    const profiles = { a: { harness: "opencode", model } };
+    const config = validateConfig({ version: 1, profiles });
+    const { backend } = resolveProfile(config, "a", "locate", () => "metered");
+    assert.equal(backend.provider, provider, model);
+  }
+});
+
 test("fallbacks are followed in order, each profile once", () => {
   const to = (...fallbacks: string[]) => ({
     harness: "codex",

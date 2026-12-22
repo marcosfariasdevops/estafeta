@@ -1,17 +1,23 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, normalize, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
-import { configFile } from "../paths.ts";
+import { configFile, followLinks } from "../paths.ts";
 
 /** What privacy rules match on. */
 export interface Repository {
   /** Real paths: the workspace, the root of its worktree and the main repository. */
   paths: string[];
-  /** Remotes as `host/path`. */
+  /** Other paths of the workspace and the root, through each symlink on the way. */
+  aliases: string[];
+  /** The addresses that git uses for the named remotes, as `host/path`. */
   remotes: string[];
+  /** Addresses that are only written somewhere: before a rewrite, or in a branch. */
+  mentions: string[];
+  /** Git no longer knows where the main repository of this linked worktree is. */
+  detached: boolean;
 }
 
 /** Why a provider may not receive the code of a repository. */
@@ -26,40 +32,119 @@ export interface Refusal {
 export function findRepository(workspace: string): Repository {
   const cwd = realpathSync(workspace);
   const paths = new Set([cwd]);
+  // process.cwd() has lost its symlinks, but the shell keeps them in PWD
+  const aliases = new Set(
+    [workspace, process.env.PWD ?? cwd]
+      .flatMap(followLinks)
+      .filter(
+        (path) =>
+          path !== cwd && existsSync(path) && realpathSync(path) === cwd,
+      ),
+  );
   const root = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir");
   if (root.status !== 0) {
     if (/not a git repository/.test(root.stderr) && !hasGit(cwd))
-      return { paths: [cwd], remotes: [] };
+      return {
+        paths: [cwd],
+        aliases: [...aliases],
+        remotes: [],
+        mentions: [],
+        detached: false,
+      };
     throw new Error(`git cannot read ${cwd}: ${root.stderr.trim()}`);
   }
   const top = git(cwd, "rev-parse", "--show-toplevel");
-  if (top.status === 0) paths.add(realpathSync(line(top.stdout)));
-  // the .git of the main repository, also from a linked worktree
-  const common = realpathSync(
-    line(
-      must(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir")),
-    ),
-  );
-  paths.add(common.endsWith("/.git") ? dirname(common) : common);
-
-  const remotes = new Set<string>();
-  for (const name of must(git(cwd, "remote")).split("\n").filter(Boolean)) {
-    // with the rewrites of the user's git configuration, and without the network
-    remotes.add(
-      normalizeRemote(line(must(git(cwd, "ls-remote", "--get-url", name)))),
-    );
-    for (const key of ["url", "pushurl"]) {
-      const { stdout } = git(
-        cwd,
-        "config",
-        "--get-all",
-        `remote.${name}.${key}`,
-      );
-      for (const url of stdout.split("\n").filter(Boolean))
-        remotes.add(normalizeRemote(url));
-    }
+  if (top.status === 0) {
+    const path = realpathSync(line(top.stdout));
+    paths.add(path);
+    const below = `/${relative(path, cwd)}`;
+    for (const alias of [...aliases])
+      if (alias.endsWith(below)) aliases.add(alias.slice(0, -below.length));
   }
-  return { paths: [...paths], remotes: [...remotes] };
+  const main = findMain(cwd);
+  for (const path of main.paths) paths.add(path);
+  return {
+    paths: [...paths],
+    aliases: [...aliases],
+    ...findRemotes(cwd),
+    detached: main.detached,
+  };
+}
+
+/** Where the main repository is, also from a linked worktree. */
+function findMain(cwd: string): { paths: string[]; detached: boolean } {
+  const ask = (...args: string[]) =>
+    line(must(git(cwd, "rev-parse", "--path-format=absolute", ...args)));
+  const gitDir = realpathSync(ask("--git-dir"));
+  const common = realpathSync(ask("--git-common-dir"));
+  const setting = (...args: string[]) =>
+    ["config", "config.worktree"]
+      .map((name) => join(common, name))
+      .filter((file) => existsSync(file))
+      .map((file) => line(git(cwd, "config", "--file", file, ...args).stdout))
+      .findLast(Boolean);
+
+  const usual = common.endsWith("/.git");
+  const paths = [usual ? dirname(common) : common];
+  // a submodule keeps its .git elsewhere and says here where its files are
+  const worktree = setting("--get", "core.worktree");
+  if (worktree) {
+    const path = resolve(common, worktree);
+    paths.push(existsSync(path) ? realpathSync(path) : path);
+  }
+  // a submodule in a linked worktree of its superproject has a place in the main one
+  const above = ask("--show-superproject-working-tree");
+  const parent = above ? findMain(above) : undefined;
+  if (parent) {
+    const place = relative(
+      realpathSync(above),
+      realpathSync(ask("--show-toplevel")),
+    );
+    paths.push(...parent.paths.map((path) => join(path, place)));
+  }
+  const bare = setting("--type=bool", "--get", "core.bare") === "true";
+  return {
+    paths,
+    detached:
+      parent?.detached || (gitDir !== common && !usual && !worktree && !bare),
+  };
+}
+
+/** The addresses for fetching and pushing, and others that the configuration names. */
+function findRemotes(cwd: string): Pick<Repository, "remotes" | "mentions"> {
+  const lines = (text: string) => text.split("\n").filter(Boolean);
+  const remotes: string[] = [];
+  const mentions: string[] = [];
+  const names = lines(must(git(cwd, "remote")));
+  for (const name of names) {
+    const written = ["url", "pushurl"].flatMap((key) =>
+      lines(git(cwd, "config", "--get-all", `remote.${name}.${key}`).stdout),
+    );
+    if (!written.length) continue;
+    mentions.push(...written);
+    remotes.push(
+      ...lines(must(git(cwd, "remote", "get-url", "--all", name))),
+      ...lines(must(git(cwd, "remote", "get-url", "--push", "--all", name))),
+    );
+  }
+  // a branch can name an address instead of a remote
+  const direct = git(
+    cwd,
+    "config",
+    "--null",
+    "--get-regexp",
+    "^(branch\\..*\\.(remote|pushremote)|remote\\.pushdefault)$",
+  );
+  for (const entry of direct.stdout.split("\0")) {
+    const url = entry.split("\n")[1];
+    if (!url || url === "." || names.includes(url)) continue;
+    mentions.push(
+      url,
+      line(must(git(cwd, "ls-remote", "--get-url", "--", url))),
+    );
+  }
+  const unique = (urls: string[]) => [...new Set(urls.map(normalizeRemote))];
+  return { remotes: unique(remotes), mentions: unique(mentions) };
 }
 
 /**
@@ -73,20 +158,27 @@ export function refuseSession(
   file = configFile(),
 ): Refusal | undefined {
   const { provider } = backend;
+  const same = (name: string) => name.toLowerCase() === provider.toLowerCase();
   const { default: fallback, ...named } = config.privacy ?? {};
-  let rules = Object.entries(named).filter(([, rule]) =>
+  const rules = Object.entries(named).filter(([, rule]) =>
     applies(rule, repository),
   );
-  if (!rules.length && fallback) rules = [["default", fallback]];
+  if (
+    fallback &&
+    !replaceDefault(
+      rules.map(([, rule]) => rule),
+      repository,
+    )
+  )
+    rules.push(["default", fallback]);
   for (const [rule, { allow, deny }] of rules) {
-    const reason =
-      provider === "unknown"
-        ? "nobody can tell who receives the code"
-        : deny?.includes(provider)
-          ? `it denies ${provider}`
-          : allow && !allow.includes(provider)
-            ? `it allows only: ${allow.join(", ") || "nobody"}`
-            : undefined;
+    const reason = same("unknown")
+      ? "nobody can tell who receives the code"
+      : deny?.some(same)
+        ? `it denies ${provider}`
+        : allow && !allow.some(same)
+          ? `it allows only: ${allow.join(", ") || "nobody"}`
+          : undefined;
     if (reason)
       return {
         provider,
@@ -99,25 +191,52 @@ export function refuseSession(
 
 type Rule = NonNullable<Config["privacy"]>[string];
 
-function applies(rule: Rule, { paths, remotes }: Repository): boolean {
+/** Whether the rule is about the workspace, or may be about a part of it. */
+function applies(
+  rule: Rule,
+  { paths, aliases, remotes, mentions, detached }: Repository,
+): boolean {
+  const known = globs(rule);
+  const all = [...paths, ...aliases];
   return (
-    (rule.paths ?? []).some((glob) =>
-      canonical(glob).some(
-        (known) =>
-          paths.some((path) => covers(known, path)) ||
-          // the workspace holds the directory that the rule is about
-          paths.some((path) => inside(beforeGlob(known), path)),
-      ),
+    (detached && known.length > 0) ||
+    known.some((glob) =>
+      all.some((path) => covers(glob, path) || reachesInto(glob, path)),
     ) ||
-    (rule.remotes ?? []).some((glob) =>
-      remotes.some((remote) => covers(glob.toLowerCase(), remote)),
-    )
+    [...remotes, ...mentions].some((remote) => coversRemote(rule, remote))
   );
 }
 
+/**
+ * Whether these rules say enough to leave the default out: one is about the
+ * whole workspace by its real path, or together they know every remote. A
+ * link, a branch or one public remote must not open a private repository.
+ */
+function replaceDefault(
+  rules: Rule[],
+  { paths, remotes }: Repository,
+): boolean {
+  return (
+    rules
+      .flatMap(globs)
+      .some((glob) => paths.some((path) => covers(glob, path))) ||
+    (remotes.length > 0 &&
+      remotes.every((remote) =>
+        rules.some((rule) => coversRemote(rule, remote)),
+      ))
+  );
+}
+
+const coversRemote = (rule: Rule, remote: string) =>
+  (rule.remotes ?? []).some((glob) => covers(normalizeRemote(glob), remote));
+
+const globs = (rule: Rule) => (rule.paths ?? []).flatMap(canonical);
+
 /** A path glob as written and with the symlinks of its fixed part resolved. */
 function canonical(glob: string): string[] {
-  const full = glob.startsWith("~/") ? join(homedir(), glob.slice(2)) : glob;
+  const full = normalize(
+    glob.startsWith("~/") ? join(homedir(), glob.slice(2)) : glob,
+  );
   const clean = full.length > 1 ? full.replace(/\/+$/, "") : full;
   const start = beforeGlob(clean);
   if (!existsSync(start)) return [clean];
@@ -131,20 +250,31 @@ function beforeGlob(glob: string): string {
   return wild < 0 ? glob : parts.slice(0, wild).join("/") || "/";
 }
 
-function inside(path: string, parent: string): boolean {
-  const way = relative(parent, path);
-  return way !== ".." && !way.startsWith("../");
-}
-
 /**
  * Whether the glob matches the text or a directory above it. `*` and `?` stay
  * within one part of the path, `**` does not.
  */
 function covers(glob: string, text: string): boolean {
-  // the places in the text that the glob can have reached so far; not a
-  // regular expression, because many wildcards would make one very slow
+  return walk(glob, text).places.some(
+    (at) => at === text.length || text[at] === "/" || text[at - 1] === "/",
+  );
+}
+
+/** Whether the glob can match something below this directory. */
+function reachesInto(glob: string, directory: string): boolean {
+  return walk(glob, directory.replace(/\/*$/, "/")).beyond;
+}
+
+/**
+ * The places in the text where the glob can end, and whether it can go on
+ * beyond the text. Not a regular expression, because many wildcards would make
+ * one very slow.
+ */
+function walk(glob: string, text: string) {
   let places = new Set([0]);
+  let beyond = false;
   for (const part of glob.split(/(\*\*\/|\*\*|\*|\?)/).filter(Boolean)) {
+    for (const at of places) beyond ||= part.startsWith(text.slice(at));
     if (part === "*" || part === "**") {
       // a set also visits what is added on the way
       for (const at of places)
@@ -167,17 +297,16 @@ function covers(glob: string, text: string): boolean {
           next.add(at + part.length);
     places = next;
   }
-  return [...places].some(
-    (at) => at === text.length || text[at] === "/" || text[at - 1] === "/",
-  );
+  return { places: [...places], beyond };
 }
 
 /** `git@Host:Acme/x.git` and `https://user@host/acme/x` become `host/acme/x`. */
 export function normalizeRemote(url: string): string {
-  const scheme =
-    /^[a-z][a-z0-9+.-]*:\/\/(?:[^/@]*@)?([^/:]*)(?::\d*)?(\/.*)?$/i;
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^/:]*)(?::\d*)?(\/.*)?$/i;
   const short = /^(?:[^/@]*@)?([^/:]+):(.*)$/;
-  const found = scheme.exec(url) ?? short.exec(url);
+  // the short form with a port: [git@host:22]:path
+  const port = /^\[(?:[^/\]]*@)?([^/:\]]+)(?::\d+)?\]:(.*)$/;
+  const found = scheme.exec(url) ?? port.exec(url) ?? short.exec(url);
   const text = found ? `${found[1]}/${found[2] ?? ""}` : url;
   return text
     .replace(/\/{2,}/g, "/")
@@ -189,15 +318,22 @@ export function normalizeRemote(url: string): string {
 function hasGit(directory: string): boolean {
   const parent = dirname(directory);
   return (
-    existsSync(join(directory, ".git")) ||
+    // a link to nowhere counts: its repository may be on a disk that is missing
+    lstatSync(join(directory, ".git"), { throwIfNoEntry: false }) !==
+      undefined ||
     (parent !== directory && hasGit(parent))
   );
 }
 
 function git(cwd: string, ...args: string[]) {
-  // GIT_DIR and its relatives would point git at another repository
+  // GIT_DIR and its relatives would point git at another repository; the
+  // user's configuration can live elsewhere and holds rewrites of addresses
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
+    Object.entries(process.env).filter(
+      ([name]) =>
+        !name.startsWith("GIT_") ||
+        /^GIT_CONFIG_(GLOBAL|SYSTEM|NOSYSTEM)$/.test(name),
+    ),
   );
   const run = spawnSync("git", ["-c", "core.fsmonitor=false", ...args], {
     cwd,

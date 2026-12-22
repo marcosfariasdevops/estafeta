@@ -84,7 +84,7 @@ export type PrivacyRule = {
    *
    * @minItems 1
    *
-   * Items: an absolute path or glob, or one that starts with "~/"
+   * Items: an absolute path or glob, or one that starts with "~/", without "..", braces or brackets ("?" stands for any character)
    */
   paths?: string[];
   /**
@@ -92,7 +92,7 @@ export type PrivacyRule = {
    *
    * @minItems 1
    *
-   * Items: a host and a path, such as "github.com/acme/*", without a scheme or user
+   * Items: a host and a path, such as "github.com/acme/*", without a scheme, user, braces or brackets; a host without a dot needs a wildcard, as in "* /acme/*"
    */
   remotes?: string[];
   /**

@@ -143,7 +143,13 @@ test("a rule does not reach a neighbour with a similar name", () => {
 
 test("a glob with many wildcards is matched quickly", () => {
   const rule = { r: { paths: [`/${"*a".repeat(60)}b`], deny: ["openai"] } };
-  const repository = { paths: [`/${"a".repeat(300)}`], remotes: [] };
+  const repository = {
+    paths: [`/${"a".repeat(300)}`],
+    aliases: [],
+    remotes: [],
+    mentions: [],
+    detached: false,
+  };
   const all = config(rule);
   const session = resolveProfile(all, "codex", "locate", () => "flat");
   const start = performance.now();
@@ -245,4 +251,246 @@ test("a rule that could never work is refused", () => {
     /without a scheme/,
   );
   refused({ default: { paths: ["/x"], deny: ["openai"] } }, /every repository/);
+});
+
+const deny = (rule: object) => ({ r: { ...rule, deny: ["openai"] } });
+/** A new repository with one commit. */
+function create(path: string, ...options: string[]): string {
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-q", ...options);
+  git(path, "commit", "-q", "--allow-empty", "-m", "a");
+  return path;
+}
+
+test("a rule holds for a repository that is linked into its directory", () => {
+  const real = create(join(dir, "data", "linked"));
+  mkdirSync(join(real, "src"));
+  const link = join(dir, "work", "linked");
+  symlinkSync(real, link);
+  for (const path of ["~/work", "~/work/*", "~/w*/linked/other"])
+    for (const workspace of [link, join(link, "src")])
+      assert.ok(
+        refusal(deny({ paths: [path] }), "codex", workspace),
+        `${path} in ${workspace}`,
+      );
+  assert.equal(refusal(deny({ paths: ["~/work"] }), "codex", real), undefined);
+  const { PWD } = process.env;
+  process.env.PWD = link;
+  try {
+    assert.ok(refusal(deny({ paths: ["~/work"] }), "codex", real), "PWD");
+    assert.equal(
+      refusal(deny({ paths: ["~/work"] }), "codex", join(dir, "plain")),
+      undefined,
+      "PWD of another directory",
+    );
+  } finally {
+    if (PWD === undefined) delete process.env.PWD;
+    else process.env.PWD = PWD;
+  }
+  // each link of a chain counts, not only its ends
+  symlinkSync(link, join(dir, "current"));
+  symlinkSync(join(dir, "work"), join(dir, "w"));
+  for (const path of ["current", "current/src", "w/linked"])
+    assert.ok(
+      refusal(deny({ paths: ["~/work"] }), "codex", join(dir, path)),
+      path,
+    );
+  // a home behind a link, as /home on Fedora Atomic
+  symlinkSync(dir, join(dir, "data", "home"));
+  assert.ok(
+    refusal(
+      deny({ paths: ["~/work"] }),
+      "codex",
+      join(dir, "data", "home", "work", "linked"),
+    ),
+  );
+  // a link must not move code out of the reach of the default
+  const rules = {
+    open: { paths: ["~/work"], allow: ["openai"] },
+    default: { deny: ["openai"] },
+  };
+  assert.equal(refusal(rules, "codex", link)?.rule, "default");
+});
+
+test("a rule for a part of the workspace does not replace the default", () => {
+  const mono = create(join(dir, "mono"));
+  for (const name of ["public", "private"]) mkdirSync(join(mono, name));
+  const rules = {
+    open: { paths: ["~/mono/public"], allow: ["openai", "anthropic"] },
+    default: { deny: ["openai"] },
+  };
+  assert.equal(refusal(rules, "codex", mono)?.rule, "default");
+  assert.equal(refusal(rules, "codex", join(mono, "private"))?.rule, "default");
+  assert.equal(refusal(rules, "codex", join(mono, "public")), undefined);
+});
+
+test("a rule with a wildcard covers a workspace above its directory", () => {
+  const proj = create(join(dir, "src", "proj"));
+  mkdirSync(join(proj, "pkg", "secret"), { recursive: true });
+  for (const path of [
+    "~/src/proj/pkg/secret",
+    "~/src/*/pkg/secret",
+    "~/s?c/proj/pkg/*",
+    "~/**/secret",
+  ])
+    assert.ok(refusal(deny({ paths: [path] }), "codex", proj), path);
+  for (const path of ["~/src/*x/pkg", "~/src/pro/*", "~/other/**/secret"])
+    assert.equal(
+      refusal(deny({ paths: [path] }), "codex", proj),
+      undefined,
+      path,
+    );
+});
+
+test("git's rewrites apply to every address of a remote", () => {
+  const app = create(join(dir, "remotes"));
+  const rule = deny({ remotes: ["github.com/acme/*"] });
+  const rewrites = join(dir, "rewrites");
+  process.env.GIT_CONFIG_GLOBAL = rewrites;
+  const hits = (message: string) =>
+    assert.ok(refusal(rule, "codex", app), message);
+  try {
+    writeFileSync(
+      rewrites,
+      '[url "git@github.com:"]\n\tinsteadOf = gh:\n\tpushInsteadOf = https://push.example/\n',
+    );
+    git(app, "remote", "add", "origin", "https://example.com/x");
+    assert.equal(refusal(rule, "codex", app), undefined);
+    git(app, "remote", "set-url", "--push", "origin", "gh:acme/app");
+    hits("pushurl");
+    git(app, "config", "--unset", "remote.origin.pushurl");
+    git(app, "remote", "set-url", "--add", "origin", "gh:acme/app");
+    hits("a second url");
+    git(app, "remote", "remove", "origin");
+    git(app, "remote", "add", "origin", "https://push.example/acme/app");
+    hits("pushInsteadOf");
+    git(app, "remote", "remove", "origin");
+    assert.equal(refusal(rule, "codex", app), undefined);
+    git(app, "config", "branch.main.remote", "gh:acme/app");
+    hits("the address of a branch");
+    git(app, "config", "--unset", "branch.main.remote");
+    git(app, "config", "remote.empty.prune", "true");
+    assert.equal(refusal(rule, "codex", app), undefined, "without an address");
+  } finally {
+    delete process.env.GIT_CONFIG_GLOBAL;
+  }
+});
+
+test("one public address does not open a private repository", () => {
+  const app = create(join(dir, "fork"));
+  const rules = {
+    oss: { remotes: ["github.com/oss/*"], allow: ["openai"] },
+    default: { deny: ["openai"] },
+  };
+  git(app, "remote", "add", "up", "https://github.com/oss/app");
+  assert.equal(refusal(rules, "codex", app), undefined);
+  git(app, "remote", "add", "origin", "https://github.com/me/app");
+  assert.equal(refusal(rules, "codex", app)?.rule, "default");
+  const mine = { remotes: ["github.com/me/*"], allow: ["openai"] };
+  assert.equal(refusal({ ...rules, mine }, "codex", app), undefined);
+  git(app, "remote", "remove", "up");
+  git(app, "config", "branch.pr.remote", "https://github.com/oss/app");
+  git(app, "config", "branch.main.remote", "");
+  assert.equal(refusal(rules, "codex", app)?.rule, "default");
+});
+
+test("a pattern that could never match is refused, .git is ignored", () => {
+  for (const path of ["~/{a,b}", "~/[Ww]ork", "/a/../b", "/a/.."])
+    assert.throws(() => config(deny({ paths: [path] })), InputError, path);
+  for (const remote of ["github.com/{a,b}/*", "github.com/[a]", "acme/*"])
+    assert.throws(
+      () => config(deny({ remotes: [remote] })),
+      InputError,
+      remote,
+    );
+  const app = create(join(dir, "suffix"));
+  git(app, "remote", "add", "origin", "git@github.com:acme/app.git");
+  for (const remote of ["github.com/acme/app.git", "*/acme/*"])
+    assert.ok(refusal(deny({ remotes: [remote] }), "codex", app), remote);
+  assert.ok(refusal(deny({ paths: [`/${dir}//suffix/.`] }), "codex", app));
+});
+
+test("a linked worktree keeps the rules of an unusual main repository", () => {
+  const lib = create(join(dir, "lib"));
+  const sup = create(join(dir, "sup"));
+  git(
+    sup,
+    "-c",
+    "protocol.file.allow=always",
+    "submodule",
+    "add",
+    "-q",
+    lib,
+    "sub",
+  );
+  git(join(sup, "sub"), "worktree", "add", "-q", join(dir, "wt-sub"));
+  assert.ok(
+    refusal(deny({ paths: ["~/sup/sub"] }), "codex", join(dir, "wt-sub")),
+    "submodule",
+  );
+
+  git(sup, "commit", "-qm", "sub");
+  const second = join(dir, "wt-sup");
+  git(sup, "worktree", "add", "-q", second);
+  git(
+    second,
+    "-c",
+    "protocol.file.allow=always",
+    "submodule",
+    "update",
+    "-q",
+    "--init",
+  );
+  assert.ok(
+    refusal(deny({ paths: ["~/sup/sub"] }), "codex", join(second, "sub")),
+    "submodule of a linked worktree",
+  );
+
+  const apart = create(
+    join(dir, "apart"),
+    `--separate-git-dir=${join(dir, "store")}`,
+  );
+  git(apart, "worktree", "add", "-q", join(dir, "wt-apart"));
+  // git does not know ~/apart from here, so each path rule may be the one
+  const rule = deny({ paths: ["~/apart"] });
+  assert.ok(refusal(rule, "codex", join(dir, "wt-apart")), "separate");
+  assert.equal(refusal(rule, "claude", join(dir, "wt-apart")), undefined);
+  assert.ok(refusal(rule, "codex", apart));
+
+  const bare = join(dir, "bare");
+  git(dir, "clone", "-q", "--bare", lib, bare);
+  git(bare, "worktree", "add", "-q", join(dir, "wt-bare"));
+  assert.equal(refusal(rule, "codex", join(dir, "wt-bare")), undefined);
+  assert.ok(
+    refusal(deny({ paths: ["~/bare"] }), "codex", join(dir, "wt-bare")),
+  );
+});
+
+test("the names of providers are compared without their case", () => {
+  const rule = { r: { paths: ["~/work"], deny: ["OpenAI"] } };
+  assert.ok(refusal(rule, "codex"));
+  const session = {
+    profile: "p",
+    backend: { ...resolveProfile(config({}), "unnamed", "locate").backend },
+  };
+  session.backend.provider = "Unknown";
+  assert.match(
+    refuseSession(config(rule), findRepository(repo), session)?.message ?? "",
+    /nobody can tell/,
+  );
+});
+
+test("a .git that links to nowhere is an error", () => {
+  const lost = join(dir, "lost");
+  mkdirSync(lost);
+  symlinkSync(join(dir, "missing"), join(lost, ".git"));
+  assert.throws(() => findRepository(lost), /git cannot read/);
+});
+
+test("a remote with an @ in its password or a port in brackets is read", () => {
+  for (const url of [
+    "https://user:p@ss@github.com/acme/app",
+    "[git@github.com:22]:acme/app",
+  ])
+    assert.equal(normalizeRemote(url), "github.com/acme/app", url);
 });
