@@ -87,10 +87,14 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 | --- | --- | --- | --- | --- |
 | Metered cost | currency of the price table | tokens × price table; 0 for `free` and `flat`, and `unknown` when a `flat` plan may have overflowed (ADR 0003) | `turn` | `estafeta.cost.metered` |
 | Metered-equivalent cost | currency of the price table | tokens × metered price of the same model | `turn` | `estafeta.cost.metered_equivalent` |
-| Quota fraction, per quota window | ratio | `flat` only: provider usage endpoint, or metered-equivalent cost ÷ plan limit when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
+| Quota fraction, per quota window | ratio | `flat` only: metered-equivalent cost ÷ plan limit, when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
 | Cost reported by the agent | currency it reports | adapter | `turn` | `estafeta.cost.reported` |
 
-The usage endpoint of a flat plan returns an account total. The quota fraction is the difference between the readings before and after the run, and it is `unknown` when another session may have used the plan in between.
+The usage endpoint of a flat plan returns an account total, so the difference between the readings before and after a run is a check and not a measure of that run (ADR 0003). The quota fraction is `unknown` when the plan does not state its limit in money.
+
+A `turn` names its session in `estafeta.session`, and a span with an estimated count names the estimator in `estafeta.usage.estimator`. The answer to a `permission_request` is in `estafeta.permission.outcome`.
+
+The currency is in `estafeta.cost.currency`, and that of the reported cost in `estafeta.cost.reported.currency`. The price can depend on the time of the day, so a `turn` and a `model_call` have `estafeta.time.started_at` and `estafeta.time.ended_at` from the system clock.
 
 A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_stayed_below_limit` when every plan was below its limit before and after it and no quota window was reset in between; the cost of those turns is then 0. The quota windows are five hours, a week and a month.
 
@@ -134,7 +138,17 @@ A union counts overlapping spans once. Session duration is always measured. When
 | Timeouts | count | `run` | `estafeta.timeouts` |
 | Exit code of the jailed process | integer, one per jail | `jail_exit` event | `estafeta.exit_code` |
 
+**Outcome** (source: the executor)
+
+| Metric | Unit | Span | Name |
+| --- | --- | --- | --- |
+| Status of the run | enum | `run` | `estafeta.run.status` |
+| Review outcome; `not_run` without a review | enum | `run` | `estafeta.run.review_outcome` |
+| Observations that the agent sent | count | `run` | `estafeta.run.observations` |
+
 **Quality** (source: estafeta's validation of the result)
+
+The schema of the trace gets these names with the contract kind that writes them.
 
 | Contract | Metric | Unit | Span | Name |
 | --- | --- | --- | --- | --- |
@@ -142,7 +156,6 @@ A union counts overlapping spans once. Session duration is always measured. When
 | `locate` | Invented locations: the path is not a target, or the quote does not match | count | `run` | `estafeta.locate.invented` |
 | `locate` | Duplicated locations | count | `run` | `estafeta.locate.duplicated` |
 | `implement` | Rounds until the check passes; `unknown` if it never does | count | `run` | `estafeta.implement.rounds_to_green` |
-| `implement` | Review outcome | enum | `round` | `estafeta.implement.review_outcome` |
 | `implement` | Scope violations found by the diff guard | count | `round` | `estafeta.implement.scope_violations` |
 | `implement` | Files changed, lines added and lines removed | count | `run` | `estafeta.implement.files_changed`, `.lines_added`, `.lines_removed` |
 
