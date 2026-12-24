@@ -388,7 +388,8 @@ function hasGit(directory: string): boolean {
   );
 }
 
-function git(cwd: string, ...args: string[]) {
+/** Runs git without what the environment or the workspace could make it do. */
+export function git(cwd: string, ...args: string[]) {
   // GIT_DIR and its relatives would point git at another repository; the
   // user's configuration can live elsewhere and holds rewrites of addresses
   const env = Object.fromEntries(
@@ -402,6 +403,8 @@ function git(cwd: string, ...args: string[]) {
     cwd,
     encoding: "utf8",
     env: { ...env, LC_ALL: "C" },
+    // a list of ignored files can be long
+    maxBuffer: 2 ** 28,
   });
   if ((run.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
     throw new Error("git was not found; install it or add it to PATH");

@@ -8,12 +8,9 @@ import type {
   ValidationReport,
 } from "../generated/schemas.ts";
 import { configFile } from "../paths.ts";
-import {
-  findRepository,
-  missingPaths,
-  refuseSession,
-} from "../policy/privacy.ts";
+import { missingPaths } from "../policy/privacy.ts";
 import { missingTools, toolInWorkspace } from "../policy/protected.ts";
+import { findRepositories, type Part, refuseParts } from "../policy/scope.ts";
 import { InputError, type Problem } from "../validation.ts";
 
 /** Checks the user's configuration and these contracts. */
@@ -81,16 +78,17 @@ function checkAgainst(
       "review",
     ]);
 
-  let repository: ReturnType<typeof findRepository> | undefined;
+  let parts: Part[] = [];
   try {
-    repository = findRepository(contract.cwd, contract);
+    parts = findRepositories(contract);
   } catch (error) {
     problems.push({ key: "cwd", message: (error as Error).message });
   }
+  const repository = parts[0]?.repository;
   for (const [key, name, kind] of profiles)
     try {
       const session = resolveProfile(config, name, kind);
-      const refusal = repository && refuseSession(config, repository, session);
+      const refusal = refuseParts(config, parts, session);
       const tool = repository && toolInWorkspace(session, repository);
       if (tool && (key === "profile" || name !== contract.profile))
         problems.push({
@@ -113,7 +111,7 @@ function checkAgainst(
           });
         else if (
           repository &&
-          fallbacks.every((next) => refuseSession(config, repository, next))
+          fallbacks.every((next) => refuseParts(config, parts, next))
         )
           warnings.push({
             key: "on_fail",
@@ -123,7 +121,7 @@ function checkAgainst(
           repository &&
           fallbacks.every(
             (next) =>
-              refuseSession(config, repository, next) ||
+              refuseParts(config, parts, next) ||
               toolInWorkspace(next, repository),
           )
         )
