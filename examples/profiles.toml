@@ -53,6 +53,10 @@ fast-reader = "daily"
 [sandbox.small]
 memory_mb = 4096
 tasks = 256
+# Tools of the host that a contract's check needs. The jail sees them read-only.
+# tools = ["~/.cargo/bin", "~/.rustup"]
+# Hosts besides the model, such as a registry or the url of an MCP server.
+# allow_hosts = ["index.crates.io", "static.crates.io"]
 
 # Which providers may receive the code. Every rule that matches applies.
 [privacy.work]

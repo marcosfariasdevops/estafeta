@@ -92,6 +92,36 @@ test("validate applies the privacy rules of the workspace", () => {
   );
 });
 
+test("validate refuses tools that lie in the workspace", () => {
+  // in a directory of its own, because all of that one is protected
+  const file = join(dir, "settings", "tools.toml");
+  mkdirSync(join(dir, "settings"));
+  const env = { ESTAFETA_CONFIG: file };
+  const root = join(dir, "toolshop");
+  mkdirSync(join(root, "bin"), { recursive: true });
+  mkdirSync(join(root, "pkg"));
+  mkdirSync(join(dir, "opt"));
+  symlinkSync(join(root, "bin"), join(dir, "opt", "link"));
+  const git = spawnSync("git", ["init", "-q"], { cwd: root });
+  assert.equal(git.status, 0);
+  const run = (path: string, cwd: string) => {
+    writeFileSync(
+      file,
+      `version = 1\n[sandbox.default]\ntools = ["${path}"]\n[profiles.p]\nharness = "codex"\nmodel = "m"\n`,
+    );
+    const contracts = contract("tooled.toml", 'profile = "p"', "locate");
+    return estafeta(["validate", contracts], { cwd, env });
+  };
+  assert.equal(run("~/opt", "toolshop").status, 0);
+  // also from another directory of the repository, through a link, and from above
+  for (const path of ["~/toolshop/bin", "~/opt/link", "~/toolshop"])
+    for (const cwd of ["toolshop", "toolshop/pkg"]) {
+      const { status, stderr } = run(path, cwd);
+      assert.equal(status, 2, `${path} in ${cwd}`);
+      assert.match(stderr, /: profile: .*tools.*workspace/);
+    }
+});
+
 test("validate judges a workspace by the link that leads to it", () => {
   mkdirSync(join(dir, "disk"));
   symlinkSync(join(dir, "disk"), join(dir, "work", "linked"));

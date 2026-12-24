@@ -8,6 +8,7 @@ import type {
   SandboxPolicy,
   SessionKind,
 } from "../generated/schemas.ts";
+import { expandHome } from "../paths.ts";
 import { check, InputError } from "../validation.ts";
 import { findService } from "./config.ts";
 import { harnesses, loginBilling, type Protocol } from "./harnesses.ts";
@@ -102,6 +103,10 @@ function resolveSession(
     config.sandbox?.[profile.sandbox ?? "default"] ?? {},
   );
   check("config#/$defs/sandboxPolicy", sandbox, { trusted: true }); // fills in the defaults
+  sandbox.tools = (sandbox.tools ?? []).map((path) => {
+    const full = expandHome(path);
+    return full.length > 1 ? full.replace(/\/$/, "") : full;
+  });
   return {
     profile: name,
     kind,

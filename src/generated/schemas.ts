@@ -478,7 +478,7 @@ export interface Protocols {
   "anthropic-messages"?: string;
 }
 /**
- * Limits of a run and hosts it may reach besides the model (ADR 0002).
+ * Limits of a run, and the hosts and host tools it may reach besides the model (ADR 0002).
  */
 export interface SandboxPolicy {
   memory_mb?: number;
@@ -502,6 +502,14 @@ export interface SandboxPolicy {
    * Items: an exact host name in lower case, without scheme, port or wildcard
    */
   allow_hosts?: string[];
+  /**
+   * Host directories with programs that the run needs, such as the toolchain of the check. The jail gets them read-only, and in PATH where they hold programs.
+   *
+   * @maxItems 100
+   *
+   * Items: an absolute path, or one that starts with "~/", without "..", ":" or wildcards
+   */
+  tools?: string[];
   /**
    * Run with limits per process only when there is no user systemd.
    */

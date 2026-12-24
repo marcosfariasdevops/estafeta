@@ -1,6 +1,6 @@
 import { readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { InputError } from "./validation.ts";
 
 /** A base directory of the XDG specification, which says to ignore a relative value. */
@@ -122,6 +122,13 @@ export function loginPaths(): string[] {
   const all = [...new Set(paths.flatMap(followLinks))];
   return all.filter(
     (path) => !all.some((other) => path.startsWith(`${other}/`)),
+  );
+}
+
+/** The path in one form, with `~/` as the home directory. */
+export function expandHome(path: string): string {
+  return normalize(
+    path.startsWith("~/") ? join(homedir(), path.slice(2)) : path,
   );
 }
 

@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -69,7 +76,10 @@ test("the file comes from the user's configuration, and an error names it", () =
       (error: Error) => !error.message.includes("sk-short"),
     );
   } finally {
-    process.env = saved;
+    // homedir() does not see a replaced process.env
+    for (const name of Object.keys(process.env))
+      if (!(name in saved)) delete process.env[name];
+    Object.assign(process.env, saved);
     rmSync(dir, { recursive: true });
   }
 });
@@ -322,4 +332,88 @@ test("an MCP server is a command or a URL, and hosts are exact", () => {
       "sandbox.s.allow_hosts[0]",
       /exact host/,
     );
+});
+
+/** Runs with a new home directory, and puts the environment back. */
+function withHome(run: (home: string) => void) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "estafeta-")));
+  const names = [
+    "HOME",
+    "ESTAFETA_CONFIG",
+    "XDG_CONFIG_HOME",
+    "XDG_STATE_HOME",
+    "XDG_DATA_HOME",
+    "CODEX_HOME",
+  ];
+  const saved = names.map((name) => [name, process.env[name]] as const);
+  for (const name of names) delete process.env[name];
+  process.env.HOME = home;
+  try {
+    run(home);
+  } finally {
+    for (const [name, value] of saved)
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    rmSync(home, { recursive: true });
+  }
+}
+const tools = (...paths: string[]) => ({ sandbox: { s: { tools: paths } } });
+
+test("a sandbox policy can name directories with tools", () => {
+  withHome((home) => {
+    mkdirSync(join(home, ".cargo", "bin"), { recursive: true });
+    assert.deepEqual(
+      problems(tools("~/.cargo/bin", "~/.rustup", "/opt/node", "/nix/store")),
+      [],
+    );
+    for (const path of [
+      "bin",
+      "./bin",
+      "~",
+      "~me/bin",
+      "/opt/../etc",
+      "/opt/*",
+      "/a:/b",
+      "/a\nb",
+    ])
+      refused(tools("/opt/a", path), "sandbox.s.tools[1]", /absolute path/);
+  });
+});
+
+test("tools cannot open estafeta's own directories or a login", () => {
+  withHome((home) => {
+    for (const path of ["~/.local/state/estafeta", "~/.config/estafeta/x"])
+      refused(tools(path), "sandbox.s.tools[0]", /estafeta's own/);
+    mkdirSync(join(home, ".codex"));
+    refused(tools("~/.codex"), "sandbox.s.tools[0]", /logins or keys/);
+    refused(tools("~/.codex/bin"), "sandbox.s.tools[0]", /logins or keys/);
+    // the directory above holds a login too, once there is one
+    mkdirSync(join(home, ".cargo", "bin"), { recursive: true });
+    assert.deepEqual(problems(tools("~/.cargo")), []);
+    writeFileSync(join(home, ".cargo", "credentials.toml"), "");
+    refused(tools("~/.cargo"), "sandbox.s.tools[0]", /logins or keys/);
+    assert.deepEqual(problems(tools("~/.cargo/bin")), []);
+    symlinkSync(join(home, ".codex"), join(home, "link"));
+    refused(tools("~/link"), "sandbox.s.tools[0]", /logins or keys/);
+    assert.ok(problems(tools("/")).length);
+  });
+});
+
+test("the host of an MCP server must be open in the policy of the profile", () => {
+  const config = (change: object, url = "https://M.example/x") => ({
+    mcp: { m: { url }, local: { command: "x" } },
+    sandbox: { s: { allow_hosts: ["m.example"] }, other: {} },
+    profiles: { a: { ...profile, mcp: ["local", "m"], ...change } },
+  });
+  assert.deepEqual(problems(config({ sandbox: "s" })), []);
+  const at = "profiles.a.mcp[1]";
+  refused(config({ sandbox: "other" }), at, /m\.example.*sandbox\.other/);
+  refused(config({}), at, /m\.example.*sandbox\.default/);
+  // only the exact name counts
+  refused(
+    config({ sandbox: "s" }, "https://a.m.example/"),
+    at,
+    /a\.m\.example/,
+  );
+  refused(config({ sandbox: "s" }, "https://[::"), at, /not a valid URL/);
 });

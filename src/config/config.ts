@@ -1,6 +1,7 @@
 import type { Backend, Config, Profile } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
-import { configFile } from "../paths.ts";
+import { configFile, expandHome } from "../paths.ts";
+import { protectedPlaces } from "../policy/protected.ts";
 import { check, InputError, type Problem } from "../validation.ts";
 import { harnesses } from "./harnesses.ts";
 
@@ -81,6 +82,14 @@ function findConflicts(config: Config): Problem[] {
           "looks like a secret; name its environment variable in env",
         );
 
+  for (const [name, { tools = [] }] of Object.entries(config.sandbox ?? {})) {
+    if (!tools.length) continue;
+    const includes = protectedPlaces();
+    for (const [i, path] of tools.entries())
+      for (const what of includes(expandHome(path), "read"))
+        add(`sandbox.${name}.tools[${i}]`, `${what}; name other directories`);
+  }
+
   for (const [name, target] of Object.entries(tiers)) {
     if (Object.hasOwn(profiles, name))
       add(`tiers.${name}`, "is also the name of a profile; rename one");
@@ -92,9 +101,13 @@ function findConflicts(config: Config): Problem[] {
     const key = `profiles.${name}`;
     const backend = backendProblem(config, profile);
     if (backend) add(`${key}.backend`, backend);
-    for (const [i, server] of (profile.mcp ?? []).entries())
-      if (!Object.hasOwn(config.mcp ?? {}, server))
-        add(`${key}.mcp[${i}]`, "names a server that is not in mcp");
+    const policy = profile.sandbox ?? "default";
+    for (const [i, server] of (profile.mcp ?? []).entries()) {
+      const problem = Object.hasOwn(config.mcp ?? {}, server)
+        ? hostProblem(config, config.mcp?.[server]?.url, policy)
+        : "names a server that is not in mcp";
+      if (problem) add(`${key}.mcp[${i}]`, problem);
+    }
     if (
       profile.sandbox &&
       profile.sandbox !== "default" &&
@@ -135,6 +148,22 @@ function findConflicts(config: Config): Problem[] {
   }
   problems.push(...cycles(profiles));
   return problems;
+}
+
+/** The jail opens no host by itself, so the user has to name the one of an MCP server. */
+function hostProblem(
+  { sandbox = {} }: Config,
+  url: string | undefined,
+  policy: string,
+): string | undefined {
+  if (url === undefined) return undefined;
+  if (!URL.canParse(url)) return "has a url that is not a valid URL";
+  const { hostname } = new URL(url);
+  // a policy that does not exist has an error of its own
+  if (policy !== "default" && !Object.hasOwn(sandbox, policy)) return undefined;
+  return sandbox[policy]?.allow_hosts?.includes(hostname)
+    ? undefined
+    : `needs the host ${hostname}; add it to allow_hosts of sandbox.${policy}`;
 }
 
 /** Whether the text has the shape of a key. It finds common mistakes, not every secret. */

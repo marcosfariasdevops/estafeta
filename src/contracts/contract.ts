@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { resolve } from "node:path";
 import type {
   ImplementContract as ImplementInput,
   LocateContract as LocateInput,
 } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
-import { configPaths, followLinks, loginPaths, stateDir } from "../paths.ts";
+import { followLinks } from "../paths.ts";
+import { inside, protectedPlaces } from "../policy/protected.ts";
 import { check, InputError, oneLine, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
@@ -85,12 +85,6 @@ export function validateContract(
   const conflicts = findConflicts(contract);
   if (conflicts.length) throw new InputError(source, conflicts);
   return contract;
-}
-
-/** Whether `path` is `parent` or lies below it. */
-function inside(path: string, parent: string): boolean {
-  const way = relative(parent, path);
-  return way !== ".." && !way.startsWith("../");
 }
 
 /** The directories of a glob before its first wildcard. */
@@ -179,40 +173,17 @@ function findProtected(
   const hidden = followLinks(cwd).flatMap((root) =>
     deny.map((path) => resolve(root, path)),
   );
-  const visible = (paths: string[]) =>
-    paths.filter((own) => !hidden.some((path) => inside(own, path)));
-  const own = (name: string) => (found: string) =>
-    `includes estafeta's own ${name} (${found}); add it to deny or name other paths`;
-  const groups = [
-    { paths: visible(followLinks(stateDir())), message: own("state") },
-    { paths: visible(configPaths()), message: own("configuration") },
-    {
-      paths: visible(loginPaths()),
-      message: (found: string) =>
-        `includes a place for logins or keys (${found}); add it to deny or name other paths`,
-      // most of these are not there, and a missing one has nothing to read
-      optional: true,
-    },
-  ];
-  const problems: Problem[] = [];
-  for (const [key, paths] of fields)
-    for (const [i, path] of paths.entries()) {
-      const steps = followLinks(resolve(cwd, path));
-      for (const { paths, message, optional } of groups) {
-        const found = paths.filter((entry) =>
-          steps.some(
-            (step) =>
-              inside(step, entry) ||
-              (inside(entry, step) &&
-                (!optional || key !== "read" || existsSync(entry))),
-          ),
-        );
-        if (found.length)
-          problems.push({
-            key: key === "read" && !read ? key : `${key}[${i}]`,
-            message: message(found.join(", ")),
-          });
-      }
-    }
-  return problems;
+  const includes = protectedPlaces((place) =>
+    hidden.some((path) => inside(place, path)),
+  );
+  return fields.flatMap(([key, paths]) =>
+    paths.flatMap((path, i) =>
+      includes(resolve(cwd, path), key === "read" ? "read" : "write").map(
+        (what) => ({
+          key: key === "read" && !read ? key : `${key}[${i}]`,
+          message: `${what}; add it to deny or name other paths`,
+        }),
+      ),
+    ),
+  );
 }
