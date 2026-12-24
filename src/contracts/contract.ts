@@ -177,25 +177,27 @@ function findProtected(
 ): Problem[] {
   // a link in the path of the workspace does not matter
   const roots = followLinks(cwd);
+  const lost = cwd !== "/" && roots.includes("/");
   const hidden = roots.flatMap((root) =>
     deny.map((path) => resolve(root, path)),
   );
   // one that deny names hides only itself, not what it links to
   const denied = (place: string) => hidden.some((path) => inside(place, path));
   const includes = protectedPlaces();
+  const known: Parameters<typeof followLinks>[1] = new Map();
   return fields.flatMap(([key, paths]) =>
     paths.flatMap((path, i) => {
-      const full = resolve(cwd, path);
+      const steps = followLinks(resolve(cwd, path), known);
       // deny covers what lies below its own path, not what a link opens elsewhere
       const direct = new Set(roots.map((root) => resolve(root, path)));
-      const linked = followLinks(full).some((step) => !direct.has(step));
+      const linked = lost || steps.some((step) => !direct.has(step));
       return includes(
-        full,
+        steps,
         key === "read" ? "read" : "write",
         linked ? undefined : denied,
-      ).map((what) => ({
+      ).map(({ what, within }) => ({
         key: key === "read" && !read ? key : `${key}[${i}]`,
-        message: `${what}; add it to deny or name other paths`,
+        message: `${what}; ${linked || within ? "" : "add it to deny or "}name other paths`,
       }));
     }),
   );

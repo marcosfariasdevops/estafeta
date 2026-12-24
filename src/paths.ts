@@ -38,31 +38,77 @@ export function configPaths(): string[] {
   );
 }
 
+/** What is at a path: the target of a link, or one of these. */
+type Entry = { target: string } | "no link" | "missing" | "unknown";
+
 /**
  * This path and what it becomes each time that one more symlink in it, from the
  * left, is replaced by its target, up to the real path. As in the kernel, a
- * `..` after a link is the directory above the target of the link.
+ * `..` after a link is the directory above the target of the link. Where the end
+ * is not known, the path can lead anywhere, so it gets `/`, which holds
+ * everything. `known` saves time for paths that are checked together.
  */
-export function followLinks(path: string): string[] {
+export function followLinks(
+  path: string,
+  known = new Map<string, Entry>(),
+): string[] {
   const steps = new Set([resolve(path)]);
-  const parts = (text: string) => text.split("/").filter(Boolean);
-  let rest = parts(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
-  let at = "/";
-  // Linux gives up after 40 links; a link to itself could go on forever
-  for (let links = 0; rest.length; ) {
-    const [part = "", ...others] = rest;
-    rest = others;
-    const next = join(at, part);
-    const target = part === ".." ? undefined : readLink(next);
-    if (target === undefined) at = next;
-    else {
-      if (++links > 40) break;
-      if (isAbsolute(target)) at = "/";
-      rest = [...parts(target), ...rest];
+  // the parts to come, the next one last
+  const rest: string[] = [];
+  let ups = 0;
+  const follow = (text: string) => {
+    for (const part of text.split("/").filter(Boolean).reverse()) {
+      rest.push(part);
+      if (part === "..") ups++;
     }
-    // a path with a .. that is still to come could be read in two ways
-    if ((target !== undefined || part === "..") && !rest.includes(".."))
-      steps.add(join(at, ...rest));
+  };
+  // a path with a .. that is still to come could be read in two ways
+  const addStep = () => {
+    if (!ups) steps.add(join(at, ...rest.toReversed()));
+  };
+  let at = "/";
+  let links = 0;
+  follow(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
+  for (let part = rest.pop(); part !== undefined; part = rest.pop()) {
+    if (part === "..") {
+      ups--;
+      at = dirname(at);
+      addStep();
+      continue;
+    }
+    if (part === ".") continue;
+    const next = at === "/" ? `/${part}` : `${at}/${part}`;
+    let entry = known.get(next);
+    if (entry === undefined) {
+      entry = readEntry(next, part);
+      known.set(next, entry);
+    }
+    if (entry === "no link") at = next;
+    else if (entry === "missing") {
+      // nothing below it can be a link, so go on where a .. leaves it
+      if (!ups) break;
+      const below = [part];
+      while (below.length && rest.length) {
+        const name = rest.pop() as string;
+        if (name !== "..") {
+          if (name !== ".") below.push(name);
+          continue;
+        }
+        ups--;
+        below.pop();
+      }
+      if (below.length) at = join(at, ...below);
+      addStep();
+    } else if (entry === "unknown" || ++links > 40) {
+      // Linux gives up after 40 links, but starts again in a directory that it
+      // has open, so the end of a longer way is not known either
+      steps.add("/");
+      break;
+    } else {
+      if (isAbsolute(entry.target)) at = "/";
+      follow(entry.target);
+      addStep();
+    }
   }
   try {
     steps.add(realpathSync.native(path));
@@ -72,11 +118,17 @@ export function followLinks(path: string): string[] {
   return [...steps];
 }
 
-function readLink(path: string): string | undefined {
+function readEntry(path: string, name: string): Entry {
+  // too long for a name, while a path that is too long can exist
+  if (Buffer.byteLength(name) > 255) return "missing";
   try {
-    return readlinkSync(path);
-  } catch {
-    return undefined; // not a link, or it does not exist
+    const target = readlinkSync(path);
+    // a link in /proc can lead each process to another place
+    return path.startsWith("/proc/") ? "unknown" : { target };
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return "missing";
+    return code === "ENAMETOOLONG" ? "unknown" : "no link";
   }
 }
 
@@ -139,7 +191,10 @@ export function loginPaths(): string[] {
       ".vault-token",
     ),
   ];
-  const all = [...new Set(paths.flatMap(followLinks))];
+  // nothing can be read through a link that leads nowhere, such as to itself
+  const all = [...new Set(paths.flatMap((path) => followLinks(path)))].filter(
+    (path) => path !== "/",
+  );
   return all.filter(
     (path) => !all.some((other) => path.startsWith(`${other}/`)),
   );

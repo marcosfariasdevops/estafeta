@@ -57,16 +57,23 @@ export function missingTools({ sandbox = {} }: Config): Problem[] {
   );
 }
 
+/** What a path includes of the protected places, and whether it lies in one. */
+interface Inclusion {
+  what: string;
+  within: boolean;
+}
+
 /**
  * Finds the places that no agent may reach. Returns a function that says what a
- * path includes of them, if anything. `isHidden` tells which places below the
- * path the agent cannot see; one that the path itself lies in is never hidden.
+ * path includes of them, from its `followLinks`. `isHidden` tells which places
+ * below the path the agent cannot see; one that the path itself lies in is
+ * never hidden.
  */
 export function protectedPlaces(): (
-  path: string,
+  steps: string[],
   use: "read" | "write",
   isHidden?: (place: string) => boolean,
-) => string[] {
+) => Inclusion[] {
   const own = (name: string) => (found: string) =>
     `includes estafeta's own ${name} (${found})`;
   const groups = [
@@ -80,17 +87,21 @@ export function protectedPlaces(): (
       optional: true,
     },
   ];
-  return (path, use, isHidden = () => false) => {
-    const steps = followLinks(path);
-    return groups.flatMap(({ places, message, optional }) => {
-      const found = places.filter(
-        (place) =>
-          steps.some((step) => inside(step, place)) ||
-          (steps.some((step) => inside(place, step)) &&
-            (!optional || use === "write" || existsSync(place)) &&
-            !isHidden(place)),
+  return (steps, use, isHidden = () => false) =>
+    groups.flatMap(({ places, message, optional }) => {
+      const within = places.filter((place) =>
+        steps.some((step) => inside(step, place)),
       );
-      return found.length ? [message(found.join(", "))] : [];
+      const below = places.filter(
+        (place) =>
+          !within.includes(place) &&
+          steps.some((step) => inside(place, step)) &&
+          (!optional || use === "write" || existsSync(place)) &&
+          !isHidden(place),
+      );
+      const found = [...within, ...below];
+      return found.length
+        ? [{ what: message(found.join(", ")), within: within.length > 0 }]
+        : [];
     });
-  };
 }

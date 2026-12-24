@@ -51,7 +51,7 @@ export function findRepository(
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
   const aliases = new Set(
     [workspace, process.env.PWD ?? cwd]
-      .flatMap(followLinks)
+      .flatMap((path) => followLinks(path))
       .filter(
         (path) => path !== cwd && existsSync(path) && realpath(path) === cwd,
       ),
@@ -115,6 +115,7 @@ function findMain(
   const bare = () => setting("--type=bool", "--get", "core.bare") === "true";
   // core.worktree can be out of date, or name any directory
   const isMain = (path: string) => {
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
     const { status, stdout } = git(path, "rev-parse", "--absolute-git-dir");
     return status === 0 && realpath(line(stdout)) === common;
   };
