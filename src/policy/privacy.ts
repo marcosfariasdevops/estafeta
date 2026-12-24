@@ -52,7 +52,7 @@ export function findRepository(
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
   const aliases = new Set(
     [workspace, process.env.PWD ?? cwd]
-      .flatMap(followLinks)
+      .flatMap((path) => followLinks(path))
       .filter(
         (path) => path !== cwd && existsSync(path) && realpath(path) === cwd,
       ),

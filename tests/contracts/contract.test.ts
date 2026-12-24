@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -669,5 +670,85 @@ test("the advice names deny only where it helps", () => {
     refused(at, "read", /add it to deny or name other paths$/);
     const inner = { ...at, read: ["src", ".ssh/x"], targets: ["src"] };
     refused(inner, "read[1]", /\); name other paths$/);
+  });
+});
+
+test("a link that cannot be followed to its end is refused", () => {
+  withHome((root, home) => {
+    const repo = join(home, "repo");
+    mkdirSync(join(home, ".ssh"));
+    mkdirSync(repo);
+    const contract = { ...implement, cwd: repo, read: ["src"] };
+    const refuses = (path: string) => {
+      for (const key of ["read", "write"])
+        assert.ok(
+          problems({ ...contract, [key]: [path] }).some((text) =>
+            text.startsWith(`${key}[0]: `),
+          ),
+          `${key} ${path.slice(0, 20)}`,
+        );
+    };
+    // it leads to another place for each process
+    symlinkSync("/proc/self/cwd/../.ssh", join(repo, "pr"));
+    refuses("pr");
+    refuses("pr/authorized_keys");
+    // its path from the root is too long for the kernel, the one from here is not
+    const name = "n".repeat(254);
+    const saved = process.cwd();
+    process.chdir(repo);
+    try {
+      for (let i = 0; i < 16; i++) {
+        mkdirSync(name);
+        process.chdir(name);
+      }
+      symlinkSync(`${"../".repeat(17)}.ssh`, "k");
+    } finally {
+      process.chdir(saved);
+    }
+    try {
+      refuses(`${`${name}/`.repeat(16)}k`);
+    } finally {
+      // rmSync cannot reach the last ones
+      execFileSync("rm", ["-r", join(repo, name)]);
+    }
+    // deny cannot help when nobody knows where the workspace is
+    symlinkSync("/proc/self/cwd", join(root, "lost"));
+    const deny = [".ssh", ".config/estafeta", ".local/state/estafeta"].map(
+      (path) => join(home, path).slice(1),
+    );
+    assert.ok(
+      problems({ ...locate, cwd: join(root, "lost"), deny }).some((text) =>
+        /^read: .*; name other paths$/.test(text),
+      ),
+    );
+  });
+});
+
+test("a login directory that links to itself does not refuse everything", () => {
+  withHome((_, home) => {
+    symlinkSync(".aws", join(home, ".aws"));
+    assert.deepEqual(problems({ ...locate, cwd: join(home, "repo") }), []);
+  });
+});
+
+test("paths below something that is missing are checked in a short time", () => {
+  withHome((_, home) => {
+    const repo = join(home, "repo");
+    mkdirSync(repo);
+    const names = Array.from({ length: 450 }, (_, i) => `y${i}`);
+    symlinkSync(`${"y/".repeat(800)}${"../".repeat(800)}x`, join(repo, "deep"));
+    symlinkSync(
+      names.map((name) => `${name}/../`).join(""),
+      join(repo, "wide"),
+    );
+    const start = performance.now();
+    const long = `${"n".repeat(256)}${"/x".repeat(1900)}`;
+    for (const base of [long, "deep", "wide"]) {
+      const read = Array.from({ length: 999 }, (_, i) => `${base}/${i}`);
+      const contract = { ...locate, cwd: repo, read, targets: [`${base}/1`] };
+      assert.deepEqual(problems(contract), []);
+    }
+    const time = performance.now() - start;
+    assert.ok(time < 5000, `${time} ms`);
   });
 });
