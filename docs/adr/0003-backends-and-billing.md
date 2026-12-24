@@ -85,8 +85,8 @@ A login that is only a key, as that of OpenCode, has no such protection. A login
 **A contract cannot reach the logins and keys of the host** (decided in #95, 2026-12-24). A caller over MCP can be tricked by something it read, and could ask for a contract that sends `~/.ssh` or a refresh token to a model provider. Validation refuses a contract with a `read`, `write` or `scratch` path that is in, or contains, the login directory of a harness, `~/.ssh`, `~/.gnupg` or a known place of other credentials, such as `~/.aws` and `~/.netrc`. The list is `loginPaths` in `src/paths.ts`.
 
 - It follows symlinks, and the variables that move a harness's directory, such as `CODEX_HOME`.
-- `deny` lifts the refusal, because a denied path is not in the jail. A `write` path is refused even when the directory does not exist yet: an agent could create `~/.ssh/authorized_keys`.
-- A repository inside such a directory, for example one with the skills in `~/.claude`, cannot be a workspace. Work in a clone elsewhere.
+- `deny` lifts the refusal for a path that contains such a place, because a denied path is not in the jail. It does not lift it for a path inside the place, or for one that reaches it through a link: the mask is on the denied path only. A `write` path is refused even when the directory does not exist yet: an agent could create `~/.ssh/authorized_keys`.
+- A repository inside such a directory, for example one with the skills in `~/.claude`, cannot be a workspace. Work in a clone elsewhere. The same holds for a tool that keeps its worktrees there, for example below `CODEX_HOME`: an orchestrator that runs in such a worktree cannot use it as the workspace of a contract.
 - The list is not complete: a secret in any other place is not recognized. So the MCP server (#16) also accepts only workspaces below roots that the user configured.
 
 ### Provider names

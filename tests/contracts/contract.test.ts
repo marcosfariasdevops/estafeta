@@ -11,10 +11,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { harnesses } from "../../src/config/harnesses.ts";
 import {
   loadContract,
   validateContract,
 } from "../../src/contracts/contract.ts";
+import { loginPaths } from "../../src/paths.ts";
 import { InputError } from "../../src/validation.ts";
 
 const example = (name: string) =>
@@ -536,4 +538,94 @@ test("a list of paths has a limit, and passing it costs little", () => {
     problems({ ...implement, read: paths(1000), write: paths(1000) }),
     [],
   );
+});
+
+test("a link is followed as the kernel does it, also through its ..", () => {
+  withHome((_, home) => {
+    const repo = join(home, "repo");
+    mkdirSync(repo);
+    mkdirSync(join(home, ".ssh"));
+    mkdirSync(join(home, ".local", "state", "estafeta"), { recursive: true });
+    // both can be committed: "b/.." is the directory above the target of b
+    symlinkSync(".", join(repo, "b"));
+    symlinkSync("b/../.ssh", join(repo, "g"));
+    symlinkSync("b/../.local/state/estafeta", join(repo, "s"));
+    symlinkSync("b/../.gnupg", join(repo, "new"));
+    const secret = /place for logins or keys/;
+    refused({ ...locate, cwd: join(repo, "g") }, "read", secret);
+    const at = { ...locate, cwd: repo };
+    refused({ ...at, read: ["g"], targets: ["g/x"] }, "read[0]", secret);
+    refused({ ...at, read: ["s"], targets: ["s/x"] }, "read[0]", /own state/);
+    const change = { ...implement, cwd: repo, read: ["src"] };
+    refused({ ...change, write: ["new"] }, "write[0]", secret);
+    assert.deepEqual(problems({ ...at, read: ["src"] }), []);
+  });
+});
+
+test("deny lifts only what a path holds without a link", () => {
+  withHome((_, home) => {
+    const secret = /place for logins or keys/;
+    mkdirSync(join(home, ".ssh"));
+    mkdirSync(join(home, "repo"));
+    symlinkSync(join(home, ".ssh"), join(home, "repo", "keys"));
+    symlinkSync(home, join(home, "repo", "h"));
+    const deny = [".ssh", ".config/estafeta", ".local/state/estafeta"];
+    const at = (read: string) => ({
+      ...locate,
+      cwd: home,
+      read: [read],
+      targets: [`${read}/x`],
+      deny,
+    });
+    refused(at("repo/keys"), "read[0]", secret);
+    refused(
+      { ...at(".ssh/sub"), targets: ["repo"], read: ["repo", ".ssh/sub"] },
+      "read[1]",
+      secret,
+    );
+    const found = problems(at("repo/h"));
+    for (const what of [secret, /own state/, /own configuration/])
+      assert.ok(
+        found.some((text) => what.test(text)),
+        String(what),
+      );
+    assert.deepEqual(problems({ ...locate, cwd: home, deny }), []);
+  });
+});
+
+test("a contract at the limits is checked in a short time", () => {
+  const paths = (name: string) =>
+    Array.from({ length: 1000 }, (_, i) => `${name}/${"x".repeat(90)}/${i}`);
+  const start = performance.now();
+  assert.deepEqual(
+    problems({
+      ...implement,
+      read: paths("r"),
+      write: paths("w"),
+      scratch: paths("s"),
+      deny: paths("d"),
+    }),
+    [],
+  );
+  assert.deepEqual(
+    problems({ ...locate, read: paths("r"), targets: paths("r").reverse() }),
+    [],
+  );
+  assert.ok(performance.now() - start < 3000);
+});
+
+test("the login of every harness is a protected place", () => {
+  withHome((_, home) => {
+    const places = loginPaths();
+    for (const [name, { login }] of Object.entries(harnesses))
+      if (login?.file) {
+        const file = join(home, login.file);
+        assert.ok(
+          places.some(
+            (place) => file === place || file.startsWith(`${place}/`),
+          ),
+          name,
+        );
+      }
+  });
 });
