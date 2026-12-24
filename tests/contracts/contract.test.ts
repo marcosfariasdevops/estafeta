@@ -684,8 +684,8 @@ test("a link that cannot be followed to its end is refused", () => {
     const refuses = (path: string) => {
       for (const key of ["read", "write"])
         assert.ok(
-          problems({ ...contract, [key]: [path] }).some((text) =>
-            text.startsWith(`${key}[0]: `),
+          problems({ ...contract, [key]: [path] }).includes(
+            `${key}[0]: has a link that leads to / or cannot be followed to its end; name other paths`,
           ),
           `${key} ${path.slice(0, 20)}`,
         );
@@ -694,6 +694,19 @@ test("a link that cannot be followed to its end is refused", () => {
     symlinkSync("/proc/self/cwd/../.ssh", join(repo, "pr"));
     refuses("pr");
     refuses("pr/authorized_keys");
+    symlinkSync("/proc/999999999/cwd/../.ssh", join(repo, "nobody"));
+    refuses("nobody");
+    symlinkSync("/proc", join(repo, "all"));
+    refuses("all");
+    // a name that is not UTF-8, which git accepts
+    const bytes = Buffer.from([0xff]);
+    symlinkSync(bytes, join(repo, "odd"));
+    symlinkSync(
+      "../.ssh",
+      Buffer.concat([Buffer.from(join(repo, "/")), bytes]),
+    );
+    refuses("odd");
+    refuses("odd/authorized_keys");
     // its path from the root is too long for the kernel, the one from here is not
     const name = "n".repeat(254);
     const saved = process.cwd();
@@ -720,7 +733,7 @@ test("a link that cannot be followed to its end is refused", () => {
     );
     assert.ok(
       problems({ ...locate, cwd: join(root, "lost"), deny }).some((text) =>
-        /^read: .*; name other paths$/.test(text),
+        /^read: .*cannot be followed to its end/.test(text),
       ),
     );
   });
@@ -745,11 +758,19 @@ test("paths below something that is missing are checked in a short time", () => 
     );
     const start = performance.now();
     const long = `${"n".repeat(256)}${"/x".repeat(1900)}`;
-    for (const base of [long, "deep", "wide"]) {
+    const check = (base: string) => {
       const read = Array.from({ length: 999 }, (_, i) => `${base}/${i}`);
-      const contract = { ...locate, cwd: repo, read, targets: [`${base}/1`] };
-      assert.deepEqual(problems(contract), []);
-    }
+      const targets = [`${base}/1`];
+      return problems({ ...locate, cwd: repo, read, targets });
+    };
+    for (const base of [long, "deep", "wide"])
+      assert.deepEqual(check(base), []);
+    // each link goes through a directory that exists, many times
+    mkdirSync(join(repo, "s"));
+    symlinkSync("s", join(repo, "c0"));
+    for (let i = 1; i < 38; i++)
+      symlinkSync(`${"s/../".repeat(800)}c${i - 1}`, join(repo, `c${i}`));
+    assert.equal(check("c37").length, 999);
     const time = performance.now() - start;
     assert.ok(time < 5000, `${time} ms`);
   });
