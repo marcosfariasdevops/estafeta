@@ -5,7 +5,7 @@ import type {
 } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
 import { followLinks } from "../paths.ts";
-import { inside, protectedPlaces } from "../policy/protected.ts";
+import { inside, isLost, lost, protectedPlaces } from "../policy/protected.ts";
 import { check, InputError, oneLine, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
@@ -189,11 +189,10 @@ function findProtected(
       const full = resolve(cwd, path);
       const steps = followLinks(full, known);
       const name = key === "read" && !read ? key : `${key}[${i}]`;
-      if (full !== "/" && steps.includes("/"))
+      if (isLost(full, steps))
         return {
           key: name,
-          message:
-            "has a link that leads to / or cannot be followed to its end; name other paths",
+          message: `${lost}; name other paths`,
         };
       // deny covers what lies below its own path, not what a link opens elsewhere
       const direct = new Set(roots.map((root) => resolve(root, path)));

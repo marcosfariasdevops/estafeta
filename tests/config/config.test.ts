@@ -397,6 +397,13 @@ test("tools cannot open estafeta's own directories or a login", () => {
     symlinkSync(join(home, ".codex"), join(home, "link"));
     refused(tools("~/link"), "sandbox.s.tools[0]", /logins or keys/);
     assert.ok(problems(tools("/")).length);
+    const gems = join(home, ".local", "share", "gem");
+    mkdirSync(gems, { recursive: true });
+    writeFileSync(join(gems, "credentials"), "");
+    refused(tools("~/.local/share/gem"), "sandbox.s.tools[0]", /logins or/);
+    // one reason, not a list of all protected places
+    symlinkSync("loop", join(home, "loop"));
+    refused(tools("~/loop"), "sandbox.s.tools[0]", /followed to its end/);
     mkdirSync(join(home, "rust"));
     writeFileSync(join(home, "rust", "credentials.toml"), "");
     process.env.CARGO_HOME = join(home, "rust");

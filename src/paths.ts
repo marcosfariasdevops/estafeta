@@ -181,7 +181,13 @@ export function loginPaths(): string[] {
     ...below(homes.claude, ".credentials.json"),
     ...of("DSH_HOME", ".dsh"),
     ...below(homes.cargo, "credentials", "credentials.toml"),
-    ...below(homes.data, "opencode", "opencode/auth.json", "keyrings"),
+    ...below(
+      homes.data,
+      "opencode",
+      "opencode/auth.json",
+      "keyrings",
+      "gem/credentials",
+    ),
     ...below(
       homes.config,
       "opencode",

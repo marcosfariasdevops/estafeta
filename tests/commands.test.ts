@@ -123,6 +123,10 @@ test("validate refuses tools that lie in the workspace", () => {
     }
   mkdirSync(join(root, "deep", "tools"), { recursive: true });
   assert.equal(run("~/toolshop/deep/tools", "toolshop").status, 2);
+  const inner = join(dir, "shops", "inner");
+  mkdirSync(inner, { recursive: true });
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: inner }).status, 0);
+  assert.equal(run("~/shops", "shops/inner").status, 2);
   const review = 'profile = "free"\nreview = "always"\nreview_profile = "p"';
   const reviewed = run("~/toolshop/bin", "toolshop", review, "implement");
   assert.match(reviewed.stderr, /: review_profile: .*tools.*workspace/);
@@ -136,6 +140,11 @@ test("validate refuses tools that lie in the workspace", () => {
     missing.stderr,
     /warning: sandbox\.default\.tools\[0\]: .*no-tools does not exist/,
   );
+  assert.equal(run(`~/${"n".repeat(300)}`, "toolshop").status, 0);
+  writeFileSync(join(dir, "opt", "program"), "");
+  const program = run("~/opt/program", "toolshop");
+  assert.equal(program.status, 0);
+  assert.match(program.stderr, /tools\[0\]: .*program is not a directory/);
 });
 
 test("validate judges a workspace by the link that leads to it", () => {

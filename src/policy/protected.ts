@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
 import {
@@ -40,22 +40,27 @@ export function toolInWorkspace(
   );
 }
 
-/** The tools of the sandbox policies that do not exist: probably typing errors. */
+/** The tools of the sandbox policies that are no directories: probably typing errors. */
 export function missingTools({ sandbox = {} }: Config): Problem[] {
   return Object.entries(sandbox).flatMap(([name, { tools = [] }]) =>
     tools.flatMap((path, i) => {
       const full = expandHome(path);
-      return existsSync(full)
-        ? []
-        : [
-            {
-              key: `sandbox.${name}.tools[${i}]`,
-              message: `${full} does not exist, so the jail does not have it`,
-            },
-          ];
+      const found = existsSync(full);
+      if (found && statSync(full).isDirectory()) return [];
+      const message = found
+        ? `${full} is not a directory; name the one that holds it`
+        : `${full} does not exist, so the jail does not have it`;
+      return { key: `sandbox.${name}.tools[${i}]`, message };
     }),
   );
 }
+
+/** Whether a link on this path makes it lead anywhere, from its `followLinks`. */
+export function isLost(path: string, steps: string[]): boolean {
+  return path !== "/" && steps.includes("/");
+}
+export const lost =
+  "has a link that leads to / or cannot be followed to its end";
 
 /** What a path includes of the protected places, and whether it lies in one. */
 interface Inclusion {

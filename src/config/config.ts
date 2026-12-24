@@ -1,7 +1,7 @@
 import type { Backend, Config, Profile } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
 import { configFile, expandHome, followLinks } from "../paths.ts";
-import { protectedPlaces } from "../policy/protected.ts";
+import { isLost, lost, protectedPlaces } from "../policy/protected.ts";
 import { check, InputError, type Problem } from "../validation.ts";
 import { harnesses } from "./harnesses.ts";
 
@@ -85,9 +85,15 @@ function findConflicts(config: Config): Problem[] {
   for (const [name, { tools = [] }] of Object.entries(config.sandbox ?? {})) {
     if (!tools.length) continue;
     const includes = protectedPlaces();
-    for (const [i, path] of tools.entries())
-      for (const { what } of includes(followLinks(expandHome(path)), "read"))
+    for (const [i, path] of tools.entries()) {
+      const full = expandHome(path);
+      const steps = followLinks(full);
+      const found = isLost(full, steps)
+        ? [lost]
+        : includes(steps, "read").map(({ what }) => what);
+      for (const what of found)
         add(`sandbox.${name}.tools[${i}]`, `${what}; name other directories`);
+    }
   }
 
   for (const [name, target] of Object.entries(tiers)) {
