@@ -1,10 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, normalize, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
-import { configFile, followLinks } from "../paths.ts";
+import { configFile, expandHome, followLinks } from "../paths.ts";
 import type { Problem } from "../validation.ts";
 
 // the other one resolves "link/.." as text, and the kernel does not
@@ -279,7 +278,7 @@ const globs = (rule: Rule) => (rule.paths ?? []).flatMap(canonical);
 export function missingPaths({ privacy = {} }: Config): Problem[] {
   return Object.entries(privacy).flatMap(([name, { paths = [] }]) =>
     paths.flatMap((glob, i) => {
-      const start = beforeGlob(expand(glob));
+      const start = beforeGlob(expandHome(glob));
       return existsSync(start)
         ? []
         : [
@@ -292,12 +291,9 @@ export function missingPaths({ privacy = {} }: Config): Problem[] {
   );
 }
 
-const expand = (glob: string) =>
-  normalize(glob.startsWith("~/") ? join(homedir(), glob.slice(2)) : glob);
-
 /** A path glob as written and with the symlinks of its fixed part resolved. */
 function canonical(glob: string): string[] {
-  const full = expand(glob);
+  const full = expandHome(glob);
   const clean = full.length > 1 ? full.replace(/\/+$/, "") : full;
   const start = beforeGlob(clean);
   if (!existsSync(start)) return [clean];

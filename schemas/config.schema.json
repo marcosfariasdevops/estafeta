@@ -345,7 +345,7 @@
     },
     "sandboxPolicy": {
       "title": "SandboxPolicy",
-      "description": "Limits of a run and hosts it may reach besides the model (ADR 0002).",
+      "description": "Limits of a run, and the hosts and host tools it may reach besides the model (ADR 0002).",
       "type": "object",
       "additionalProperties": false,
       "required": [],
@@ -391,6 +391,19 @@
             "description": "an exact host name in lower case, without scheme, port or wildcard",
             "type": "string",
             "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]([a-z0-9-]*[a-z0-9])?$"
+          },
+          "default": []
+        },
+        "tools": {
+          "description": "Host directories with programs that the run needs, such as the toolchain of the check. The jail gets them read-only, and in PATH where they hold programs.",
+          "type": "array",
+          "maxItems": 100,
+          "uniqueItems": true,
+          "items": {
+            "description": "an absolute path, or one that starts with \"~/\", without \"..\", \":\" or wildcards",
+            "type": "string",
+            "pattern": "^(?!.*/\\.\\.(/|$))(/|~/)[^\\p{Cc}\\p{Zl}\\p{Zp}{}\\[\\]*?:]*$",
+            "maxLength": 4096
           },
           "default": []
         },

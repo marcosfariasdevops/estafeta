@@ -1,11 +1,11 @@
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type {
   ImplementContract as ImplementInput,
   LocateContract as LocateInput,
 } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
-import { configPaths, followLinks, loginPaths, stateDir } from "../paths.ts";
+import { followLinks } from "../paths.ts";
+import { inside, isLost, lost, protectedPlaces } from "../policy/protected.ts";
 import { check, InputError, oneLine, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
@@ -85,13 +85,6 @@ export function validateContract(
   const conflicts = findConflicts(contract);
   if (conflicts.length) throw new InputError(source, conflicts);
   return contract;
-}
-
-/** Whether `path` is `parent` or lies below it. Both are absolute and normalized. */
-function inside(path: string, parent: string): boolean {
-  return (
-    path === parent || path.startsWith(parent === "/" ? parent : `${parent}/`)
-  );
 }
 
 /** The directories of a glob before its first wildcard. */
@@ -187,62 +180,31 @@ function findProtected(
   const hidden = roots.flatMap((root) =>
     deny.map((path) => resolve(root, path)),
   );
-  const own = (name: string) => (found: string) =>
-    `includes estafeta's own ${name} (${found})`;
-  const groups = [
-    { places: followLinks(stateDir()), message: own("state") },
-    { places: configPaths(), message: own("configuration") },
-    {
-      places: loginPaths(),
-      message: (found: string) =>
-        `includes a place for logins or keys (${found})`,
-      // most of these are not there, and a missing one has nothing to read
-      optional: true,
-    },
-  ].map((group) => ({
-    ...group,
-    // one that deny names hides only itself, not what it links to
-    visible: group.places.filter(
-      (place) => !hidden.some((path) => inside(place, path)),
-    ),
-  }));
+  // one that deny names hides only itself, not what it links to
+  const denied = (place: string) => hidden.some((path) => inside(place, path));
+  const includes = protectedPlaces();
   const known: Parameters<typeof followLinks>[1] = new Map();
-  const problems: Problem[] = [];
-  for (const [key, paths] of fields)
-    for (const [i, path] of paths.entries()) {
+  return fields.flatMap(([key, paths]) =>
+    paths.flatMap((path, i) => {
       const full = resolve(cwd, path);
       const steps = followLinks(full, known);
       const name = key === "read" && !read ? key : `${key}[${i}]`;
-      if (full !== "/" && steps.includes("/")) {
-        problems.push({
+      if (isLost(full, steps))
+        return {
           key: name,
-          message:
-            "has a link that leads to / or cannot be followed to its end; name other paths",
-        });
-        continue;
-      }
+          message: `${lost}; name other paths`,
+        };
       // deny covers what lies below its own path, not what a link opens elsewhere
       const direct = new Set(roots.map((root) => resolve(root, path)));
       const linked = steps.some((step) => !direct.has(step));
-      for (const { places, visible, message, optional } of groups) {
-        const within = places.filter((place) =>
-          steps.some((step) => inside(step, place)),
-        );
-        const below = places.filter(
-          (place) =>
-            !within.includes(place) &&
-            (linked || visible.includes(place)) &&
-            steps.some((step) => inside(place, step)) &&
-            (!optional || key !== "read" || existsSync(place)),
-        );
-        const found = [...within, ...below];
-        const helps = !linked && !within.length;
-        if (found.length)
-          problems.push({
-            key: name,
-            message: `${message(found.join(", "))}; ${helps ? "add it to deny or " : ""}name other paths`,
-          });
-      }
-    }
-  return problems;
+      return includes(
+        steps,
+        key === "read" ? "read" : "write",
+        linked ? undefined : denied,
+      ).map(({ what, within }) => ({
+        key: name,
+        message: `${what}; ${linked || within ? "" : "add it to deny or "}name other paths`,
+      }));
+    }),
+  );
 }

@@ -150,6 +150,8 @@ test("a contract cannot grant itself billing or privacy", () => {
     "allow",
     "privacy",
     "providers",
+    "tools",
+    "sandbox",
   ])
     refused({ ...implement, [key]: true }, key, /unknown field/);
 });

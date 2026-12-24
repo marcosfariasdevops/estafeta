@@ -92,6 +92,61 @@ test("validate applies the privacy rules of the workspace", () => {
   );
 });
 
+test("validate refuses tools that lie in the workspace", () => {
+  // in a directory of its own, because all of that one is protected
+  const file = join(dir, "settings", "tools.toml");
+  mkdirSync(join(dir, "settings"));
+  const env = { ESTAFETA_CONFIG: file };
+  const root = join(dir, "toolshop");
+  mkdirSync(join(root, "bin"), { recursive: true });
+  mkdirSync(join(root, "pkg"));
+  mkdirSync(join(dir, "opt"));
+  symlinkSync(join(root, "bin"), join(dir, "opt", "link"));
+  const git = spawnSync("git", ["init", "-q"], { cwd: root });
+  assert.equal(git.status, 0);
+  const run = (path: string, cwd: string, change = "", kind = "locate") => {
+    const model = 'harness = "codex"\nmodel = "m"\n';
+    writeFileSync(
+      file,
+      `version = 1\n[sandbox.default]\ntools = ["${path}"]\n[sandbox.none]\n[profiles.p]\n${model}[profiles.free]\n${model}sandbox = "none"\nfallbacks = ["p"]\n`,
+    );
+    const contracts = contract("tooled.toml", change || 'profile = "p"', kind);
+    return estafeta(["validate", contracts], { cwd, env });
+  };
+  assert.equal(run("~/opt", "toolshop").status, 0);
+  // also from another directory of the repository, through a link, and from above
+  for (const path of ["~/toolshop/bin", "~/opt/link", "~/toolshop"])
+    for (const cwd of ["toolshop", "toolshop/pkg"]) {
+      const { status, stderr } = run(path, cwd);
+      assert.equal(status, 2, `${path} in ${cwd}`);
+      assert.match(stderr, /: profile: .*tools.*workspace/);
+    }
+  mkdirSync(join(root, "deep", "tools"), { recursive: true });
+  assert.equal(run("~/toolshop/deep/tools", "toolshop").status, 2);
+  const inner = join(dir, "shops", "inner");
+  mkdirSync(inner, { recursive: true });
+  assert.equal(spawnSync("git", ["init", "-q"], { cwd: inner }).status, 0);
+  assert.equal(run("~/shops", "shops/inner").status, 2);
+  const review = 'profile = "free"\nreview = "always"\nreview_profile = "p"';
+  const reviewed = run("~/toolshop/bin", "toolshop", review, "implement");
+  assert.match(reviewed.stderr, /: review_profile: .*tools.*workspace/);
+  const next = 'profile = "free"\non_fail = "next-profile"';
+  const warned = run("~/toolshop/bin", "toolshop", next, "implement");
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /warning: on_fail: .*every fallback of free/);
+  const missing = run("~/no-tools", "toolshop");
+  assert.equal(missing.status, 0);
+  assert.match(
+    missing.stderr,
+    /warning: sandbox\.default\.tools\[0\]: .*no-tools does not exist/,
+  );
+  assert.equal(run(`~/${"n".repeat(300)}`, "toolshop").status, 0);
+  writeFileSync(join(dir, "opt", "program"), "");
+  const program = run("~/opt/program", "toolshop");
+  assert.equal(program.status, 0);
+  assert.match(program.stderr, /tools\[0\]: .*program is not a directory/);
+});
+
 test("validate judges a workspace by the link that leads to it", () => {
   mkdirSync(join(dir, "disk"));
   symlinkSync(join(dir, "disk"), join(dir, "work", "linked"));

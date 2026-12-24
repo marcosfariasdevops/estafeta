@@ -1,7 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { existsSync, readlinkSync, realpathSync, statfsSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { InputError } from "./validation.ts";
 
 /** A base directory of the XDG specification, which says to ignore a relative value. */
@@ -168,6 +168,7 @@ export function loginPaths(): string[] {
   const homes = {
     codex: of("CODEX_HOME", ".codex"),
     claude: of("CLAUDE_CONFIG_DIR", ".claude"),
+    cargo: of("CARGO_HOME", ".cargo"),
     data: of("XDG_DATA_HOME", ".local/share"),
     config: of("XDG_CONFIG_HOME", ".config"),
   };
@@ -179,7 +180,14 @@ export function loginPaths(): string[] {
     ...homes.claude,
     ...below(homes.claude, ".credentials.json"),
     ...of("DSH_HOME", ".dsh"),
-    ...below(homes.data, "opencode", "opencode/auth.json", "keyrings"),
+    ...below(homes.cargo, "credentials", "credentials.toml"),
+    ...below(
+      homes.data,
+      "opencode",
+      "opencode/auth.json",
+      "keyrings",
+      "gem/credentials",
+    ),
     ...below(
       homes.config,
       "opencode",
@@ -205,14 +213,22 @@ export function loginPaths(): string[] {
       ".npmrc",
       ".pypirc",
       ".git-credentials",
-      ".cargo/credentials",
-      ".cargo/credentials.toml",
+      ".m2/settings.xml",
+      ".gradle/gradle.properties",
+      ".gem/credentials",
       ".vault-token",
     ),
   ];
   const all = [...new Set(paths.flatMap(ownPlaces))];
   return all.filter(
     (path) => !all.some((other) => path.startsWith(`${other}/`)),
+  );
+}
+
+/** The path in one form, with `~/` as the home directory. */
+export function expandHome(path: string): string {
+  return normalize(
+    path.startsWith("~/") ? join(homedir(), path.slice(2)) : path,
   );
 }
 

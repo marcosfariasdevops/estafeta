@@ -110,11 +110,13 @@ The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.confi
 | `tiers` | other names for profiles, which a contract can use |
 | `backends.<name>` | a service: `provider`, `base_url`, `protocols`, `key_env`, `billing`, `overflow`, `plan`, `pricing`, `headers` ([ADR 0003](adr/0003-backends-and-billing.md)). The name of a harness stands for its own login and takes only `overflow`, `plan` and `pricing` |
 | `mcp.<name>` | an MCP server: `command`, `args` and `env` (names only), or `url` |
-| `sandbox.<name>` | limits of a run, extra hosts, and whether it may run without a cgroup. `default` applies to a profile that names none |
+| `sandbox.<name>` | limits of a run, extra hosts, `tools` of the host, and whether it may run without a cgroup. `default` applies to a profile that names none |
 | `privacy.<name>` | which providers may receive the code of which repositories; see [privacy.md](privacy.md) |
 | `skill_rules` | globs for `model`, `backend` and `harness`, a list of `kinds`, and the skills to add |
 
 Keys stay in environment variables, which the configuration names in capitals. Values that look like a key are refused in headers and MCP servers. This finds common mistakes, not every secret.
+
+The jail has none of the programs in the user's home. `tools` of a sandbox policy names host directories for it, such as `~/.cargo/bin`: absolute, or starting with `~/`. They cannot hold, or lie in, estafeta's own directories or a place of logins, and a contract cannot name them. A place of logins that does not exist yet does not count: `~/.cargo` passes until `cargo login` writes its file, so name `~/.cargo/bin`, and the executor must ask `protectedPlaces` and `toolInWorkspace` again before it mounts them (#98). `validate` also refuses a profile whose tools overlap with the repository of the workspace. It does not know the other worktrees of that repository or, from a submodule, its superproject. An MCP server with a `url` needs its host in `allow_hosts` of the policy of each profile that uses it.
 
 Resolving a profile for a session kind (`locate`, `implement` or `review`) gives one session and its fallbacks:
 
