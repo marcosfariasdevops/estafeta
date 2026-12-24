@@ -423,6 +423,8 @@ export class Span {
   /**
    * The prices of this model call, where its turn used more than one model.
    * They come from the same table as those of the turn, which needs its own.
+   * Record every call of such a turn: the cost of the turn is their sum, and a
+   * call that is missing shows only when the turn has a higher count.
    */
   price(pricing: Pricing): void {
     this.#mustBeOpen();

@@ -152,13 +152,14 @@ export function sessionSeconds(spans: TraceSpan[]): number {
       const pauses = turns.map((turn) => {
         const pause = turn.attributes["estafeta.time.after_stop"] ?? 0;
         return {
-          start_ns: turn.end_ns,
+          // a wrong time from the jail can be before the session
+          start_ns: Math.max(start_ns, turn.end_ns),
           end_ns: Math.min(last, turn.end_ns + pause * second),
         };
       });
       // a turn that started during a pause counts whole
       const paused = unionSeconds([...busy, ...pauses]) - unionSeconds(busy);
-      return sum + (last - start_ns) / second - paused;
+      return sum + Math.max(0, (last - start_ns) / second - paused);
     }, 0);
 }
 

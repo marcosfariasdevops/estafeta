@@ -102,7 +102,7 @@ A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` inste
 
 Where a detail that changes the price is missing, such as the part of the input that came from the cache, the cheapest price that is possible applies and the cost is a lower bound. The one exception is a public holiday without peak hours, which the table does not know. [pricing.md](../pricing.md) lists the cases. A cost from estimated tokens is as uncertain as they are: its reader has to look at the sources of the tokens.
 
-A turn can use more than one model, as Claude Code does with a small one on the side. Its cost is then the sum of its model calls, each at the price of its own model. When the turn and its calls name different models and one of the calls was recorded without its price, the cost of the turn is `unknown`. A call without a name has the model that the turn names, and one that ended without a name and without tokens is not counted. When the turn has a stronger count with more tokens than its priced calls, the cost is a lower bound. A `model_call` that stands for several requests has the price of small requests, with the mark of a lower bound when the total is above the size where a request costs more.
+A turn can use more than one model, as Claude Code does with a small one on the side. Its cost is then the sum of its model calls, each at the price of its own model. When the turn and its calls name different models and one of the calls was recorded without its price, the cost of the turn is `unknown`. A call without a name has the model that the turn names, and one that ended without a name and without tokens is not another model. When the calls have their own prices, such a call still makes the cost `unknown`, because nobody knows what it used. When the turn has a stronger count with more tokens than its priced calls, the cost is a lower bound. A `model_call` that stands for several requests has the price of small requests, with the mark of a lower bound when the total is above the size where a request costs more.
 
 The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
 
@@ -111,7 +111,8 @@ The agent's own cost is kept for comparison and never replaces the computed one.
 | Metric | Unit | Span | Name |
 | --- | --- | --- | --- |
 | Wall time | s | every span | span duration |
-| Session duration | s | `run` | `estafeta.time.session`: from the start of `session_open` to the end of the last turn of that session, added over the sessions |
+| Session duration | s | `run` | `estafeta.time.session`: from the start of `session_open` to the end of the last turn of that session, without the pauses after its turns, added over the sessions |
+| Pause after a turn | s | `turn` | `estafeta.time.after_stop`: from the stop of the turn to its `end`; only when it was stopped before |
 | Jail start | s | `jail_start` | span duration |
 | Adapter start | s | `adapter_start` | span duration |
 | Session open | s | `session_open` | span duration |

@@ -813,3 +813,28 @@ test("the name of a tokenizer is cleaned once", () => {
   const { context } = recorder.finish({ status: "succeeded" });
   assert.equal(context["estafeta.version.tokenizer"], "charactredactedrs");
 });
+
+test("a pause that seems to be before the session does not count", () => {
+  const session = (turns: number) => {
+    const recorder = start({ wallClock: () => Date.parse("2026-12-21") });
+    const round = recorder.run.child("round");
+    wait(2);
+    const open = round.child("session_open");
+    wait(1);
+    open.end();
+    // a log in seconds instead of milliseconds
+    const early = round.turn(open, undefined, { wall: 1.7e9 });
+    early.stop({ wall: 1.7e9 });
+    wait(1);
+    early.end();
+    if (turns > 1) {
+      const next = round.turn(open);
+      wait(20);
+      next.end();
+    }
+    return recorder.finish({ status: "succeeded" }).seconds.session;
+  };
+  assert.equal(session(1), 1);
+  // the pause that nobody can place counts
+  assert.equal(session(2), 21);
+});

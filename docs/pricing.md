@@ -49,6 +49,7 @@ A cost is unknown when the model has no price, when the input or the output is u
 
 ## Known limits
 
+- When the model calls have their own prices, the cost of the turn is their sum. A call that the harness does not show is missing from it, without a mark, unless the turn reports a higher total.
 - DeepSeek charges no peak price on Chinese public holidays. The table does not know them, so the cost is up to twice as high on those days.
 - Fees of tools, such as a web search, are not included.
 - A model id that a service accepts but does not list, such as `deepseek-v4-flash` on the DeepSeek API, has no price.
