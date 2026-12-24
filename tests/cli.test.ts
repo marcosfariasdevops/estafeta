@@ -10,6 +10,7 @@ function estafeta(...args: string[]) {
   return spawnSync("pnpm", ["exec", "estafeta", ...args], {
     cwd: root,
     encoding: "utf8",
+    timeout: 30_000,
   });
 }
 

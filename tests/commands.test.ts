@@ -35,6 +35,7 @@ function estafeta(args: string[], { cwd = "other", env = {} } = {}) {
   return spawnSync(process.execPath, [bin, ...args], {
     cwd: join(dir, cwd),
     encoding: "utf8",
+    timeout: 30_000,
     env: { PATH: process.env.PATH, HOME: dir, ...env },
   });
 }
@@ -247,7 +248,11 @@ test("a pipe that closes early is not an error", () => {
       process.execPath,
       bin,
     ],
-    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir } },
+    {
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { PATH: process.env.PATH, HOME: dir },
+    },
   );
   assert.equal(run.stdout, "0\n");
   assert.equal(run.stderr, "");
@@ -259,7 +264,7 @@ test("a pipe that closes early is not an error", () => {
       process.execPath,
       bin,
     ],
-    { encoding: "utf8" },
+    { encoding: "utf8", timeout: 30_000 },
   );
   assert.equal(failed.stdout, "2\n");
 });
