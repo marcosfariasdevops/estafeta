@@ -558,3 +558,172 @@ test("nothing is written after the run has finished", () => {
   assert.throws(() => recorder.jailExit(jail, 1), /has finished/);
   assert.equal(readTrace(other.file).length, 1);
 });
+
+test("secrets that overlap leave no part of either", () => {
+  for (const secrets of [
+    ["abcd-1234", "1234-wxyz"],
+    ["1234-wxyz", "abcd-1234", "34-"],
+  ]) {
+    const { recorder } = inTurn({
+      secrets,
+      brief: "key abcd-1234-wxyz, abcd-1234abcd-1234 and 1234-wxyz",
+    });
+    recorder.finish({ status: "succeeded" });
+    const text = readFileSync(recorder.file, "utf8");
+    assert.match(text, /"key redacted, redactedredacted and redacted"/);
+  }
+  // one that overlaps itself
+  const { recorder } = inTurn({ secrets: ["xyx"], brief: "a xyxyx b" });
+  recorder.finish({ status: "succeeded" });
+  assert.match(readFileSync(recorder.file, "utf8"), /"a redacted b"/);
+});
+
+test("a nested value as the model that answered is ignored", () => {
+  let deep: unknown = "m";
+  for (let i = 0; i < 100_000; i++) deep = [deep];
+  const { recorder, turn } = inTurn();
+  turn.answeredBy(deep);
+  turn.answeredBy(undefined);
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  assert.doesNotMatch(readFileSync(recorder.file, "utf8"), /response\.model/);
+});
+
+test("a short secret in a valid name does not refuse the run", () => {
+  const id = `${"a1".repeat(31)}zz`;
+  const skill = {
+    name: id,
+    sha256: "0".repeat(64),
+    mode: "active" as const,
+    delivery: "native" as const,
+  };
+  const recorder = start({
+    secrets: ["a1"],
+    context: {
+      ...context,
+      "estafeta.contract.id": id,
+      "estafeta.skills": [skill],
+    },
+  });
+  recorder.run.describe({ "estafeta.profile": id });
+  const { context: found } = recorder.finish({ status: "succeeded" });
+  assert.equal(found["estafeta.contract.id"], "redacted");
+  assert.equal(found["estafeta.profile"], "redacted");
+  assert.deepEqual(found["estafeta.skills"], [{ ...skill, name: "redacted" }]);
+  // a name that is not valid by itself is still refused
+  refused(
+    () =>
+      start({
+        secrets: ["a1"],
+        context: { ...context, "estafeta.contract.id": `${id}a1` },
+      }),
+    /contract\.id/,
+  );
+});
+
+test("a permission request without an answer is cleaned once", () => {
+  const { recorder, turn } = inTurn({ secrets: ["e"] });
+  const asked = turn.tool("permission_request", "edit");
+  asked.set({ "estafeta.usage.estimator": "x e" });
+  asked.end();
+  recorder.finish({ status: "succeeded" });
+  assert.match(readFileSync(recorder.file, "utf8"), /estimator":"x redacted"/);
+});
+
+test("the error for an invalid error code names it", () => {
+  const { turn } = inTurn();
+  refused(() => turn.end("error", "Not a code"), /^error code: must be a/);
+});
+
+/** The spans of a trace by name, with their start and end in seconds. */
+const times = (recorder: Recorder) =>
+  Object.fromEntries(
+    readTrace(recorder.file).flatMap((record) =>
+      record.type === "span"
+        ? [[record.name, [record.start_ns / 1e9, record.end_ns / 1e9]]]
+        : [],
+    ),
+  );
+
+test("a span can have the time that the driver or a log gave it", () => {
+  const origin = Date.parse("2026-12-21T12:00Z");
+  const zero = now;
+  const recorder = start({ wallClock: () => origin + (now - zero) * 1000 });
+  const session = recorder.run.child("session_open");
+  session.end();
+  const round = recorder.run.child("round");
+  wait(10);
+  const monotonic = (seconds: number) => ({
+    monotonic: BigInt(Math.round((zero + seconds) * 1e9)),
+  });
+  const turn = round.turn(session, undefined, monotonic(1));
+  // the log of a harness has only the wall clock
+  const call = turn.child("model_call", {}, { wall: origin + 2000 });
+  call.stop({ wall: origin + 5000 });
+  call.end();
+  const tool = turn.tool("tool_call", "read", monotonic(5));
+  tool.stop(monotonic(6));
+  tool.end();
+  turn.stop(monotonic(8));
+  turn.end();
+  const { seconds } = recorder.finish({ status: "succeeded" });
+  const found = times(recorder);
+  assert.deepEqual(found.turn, [1, 8]);
+  assert.deepEqual(found.model_call, [2, 5]);
+  assert.deepEqual(found.tool_call, [5, 6]);
+  assert.equal(seconds.session, 8);
+  assert.equal(seconds.model, 3);
+  const text = readFileSync(recorder.file, "utf8");
+  assert.match(text, /started_at":"2026-12-21T12:00:02.000Z"/);
+  assert.match(text, /ended_at":"2026-12-21T12:00:05.000Z"/);
+  assert.match(text, /started_at":"2026-12-21T12:00:01.000Z"/);
+});
+
+test("a time from the jail cannot leave the parent span", () => {
+  const { recorder, turn } = inTurn();
+  const begin = now;
+  wait(4);
+  const early = turn.child("model_call", {}, { monotonic: -(10n ** 30n) });
+  early.stop({ monotonic: 10n ** 30n });
+  early.end();
+  const { model_call } = times(recorder);
+  assert.equal(
+    ((model_call?.[1] ?? 0) - (model_call?.[0] ?? 0)).toFixed(6),
+    "4.000000",
+  );
+  for (const wall of [Number.NaN, 1e300, -1e300, Number.POSITIVE_INFINITY]) {
+    const call = turn.child("model_call", {}, { wall });
+    call.stop({ wall });
+    call.end();
+  }
+  // a turn does not end before a call that has ended
+  turn.stop({ monotonic: BigInt(Math.round(begin * 1e9)) });
+  wait(3);
+  const late = turn.tool("tool_call", "read");
+  wait(1);
+  late.end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const found = times(recorder);
+  assert.equal(
+    ((found.turn?.[1] ?? 0) - (found.turn?.[0] ?? 0)).toFixed(6),
+    "4.000000",
+  );
+  // what comes after the turn stopped has no time
+  assert.equal(found.tool_call?.[0], found.tool_call?.[1]);
+  assert.equal(found.tool_call?.[1], found.turn?.[1]);
+});
+
+test("what follows the stop of a turn is not in the session", () => {
+  const { recorder, turn } = inTurn();
+  turn.tool("tool_call", "read");
+  wait(2);
+  turn.stop();
+  turn.stop();
+  wait(30);
+  turn.end();
+  const { seconds } = recorder.finish({ status: "succeeded" });
+  assert.equal(seconds.session, 3);
+  assert.equal(seconds.tool, 2);
+  assert.equal(seconds.wall, 33);
+});

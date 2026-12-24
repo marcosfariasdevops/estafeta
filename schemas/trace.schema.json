@@ -322,6 +322,10 @@
           "description": "Name and version of the estimator behind the estimated numbers.",
           "$ref": "common.schema.json#/$defs/label"
         },
+        "estafeta.usage.several_requests": {
+          "description": "On a model call: its counts add up several requests to one model, and nobody knows when each ran.",
+          "const": true
+        },
         "estafeta.session": {
           "description": "On a turn: the id of the session_open span of its session.",
           "$ref": "#/$defs/spanId"

@@ -22,6 +22,7 @@ export interface TurnText {
  * or the model call ends. What was reported stays: a turn is estimated only
  * when its model calls do not have the count either, and never below what they
  * have. The cache counts stay unknown, because no text shows them.
+ * The span stops here: its time does not include the estimate.
  */
 export async function estimateUsage(
   span: Span,
@@ -44,20 +45,27 @@ export async function estimateUsage(
     };
     return { input, output, reasoning, wanted };
   };
-  if (!Object.values(read().wanted).includes(true)) return;
+  const first = read().wanted;
+  if (!Object.values(first).includes(true)) return;
+  span.stop();
 
   const estimator = await estimatorFor(model);
-  // a count can have arrived during the wait
-  const { input, output, reasoning, wanted } = read();
-  const count = (first: string, others: string[] = []) => {
+  const count = async (first: string, others: string[] = []) => {
     const { text, cut } = join(first, others);
-    return { value: estimator.count(text), cut };
+    return { value: await estimator.countInSteps(text), cut };
   };
+  const sent = first.input ? await count(prompt, toolOutputs) : undefined;
+  const seen = await count(thoughts);
+  const visible = first.output ? await count(answer, toolInputs) : undefined;
+  // a timeout can have ended the span during the wait
+  if (span.ended) return;
+  // and a count can have arrived
+  const { input, output, reasoning, wanted } = read();
   const counts: Counts = {};
-  if (wanted.input)
+  if (wanted.input && sent)
     counts.input = {
       value: Math.max(
-        count(prompt, toolOutputs).value,
+        sent.value,
         input.atLeast,
         // input includes both
         span.tokens("cache_read").atLeast + span.tokens("cache_write").atLeast,
@@ -66,7 +74,6 @@ export async function estimateUsage(
       source: "estimated",
     };
 
-  const seen = count(thoughts);
   const thought =
     reasoning.value === undefined
       ? {
@@ -88,8 +95,7 @@ export async function estimateUsage(
         thought.lowerBound ||
         (output.lower_bound === true && thought.value > (output.value ?? 0)),
     };
-  if (wanted.output) {
-    const visible = count(answer, toolInputs);
+  if (wanted.output && visible) {
     const value = visible.value + thought.value;
     counts.output = {
       value: Math.max(value, output.atLeast),

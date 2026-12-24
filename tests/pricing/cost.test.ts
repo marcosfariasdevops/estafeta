@@ -538,3 +538,138 @@ test("a reported cost that is malformed is unknown", () => {
     assert.equal(cost?.reported, null);
   }
 });
+
+/** A turn of Claude Code: its own model, and one that it used on the side. */
+const small: Pricing = {
+  ...metered,
+  price: { currency: "USD", model: { input: 0.1, output: 0.5 } },
+};
+const exact = (input: number, output: number) => ({
+  input: reported(input),
+  output: reported(output),
+  cache_read: reported(0),
+  cache_write: reported(0),
+});
+function twoModels(
+  prices: (Pricing | undefined)[],
+  { own = metered, turnUsage }: { own?: Pricing; turnUsage?: object } = {},
+) {
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session, own);
+  for (const [i, pricing] of prices.entries()) {
+    const call = turn.child("model_call");
+    call.answeredBy(["sonnet", "haiku"][i]);
+    if (pricing) call.price(pricing);
+    call.usage(exact(1000, 100));
+    call.end();
+  }
+  if (turnUsage) turn.usage(turnUsage);
+  turn.end();
+  return recorder.finish({ status: "succeeded" }).cost;
+}
+
+test("a turn that names two models has a price for each, or no cost", () => {
+  // 1,000 × 0.20 + 100 × 1.20, and 1,000 × 0.10 + 100 × 0.50
+  assert.deepEqual(twoModels([metered, small])?.metered, { value: 0.00047 });
+  assert.equal(twoModels([undefined, undefined])?.metered, null);
+  assert.equal(twoModels([undefined, small])?.metered, null);
+  const { price: _, ...none } = small;
+  assert.equal(twoModels([metered, none])?.metered, null);
+  const euro = { ...small, price: { currency: "EUR", model: luna } };
+  assert.equal(twoModels([metered, euro])?.metered, null);
+  // one model has the price of the turn
+  assert.deepEqual(twoModels([undefined])?.metered, { value: 0.00032 });
+});
+
+test("the total of a turn does not hide the prices of its calls", () => {
+  // the total of Claude Code leaves out the call on the side
+  const less = twoModels([metered, small], { turnUsage: exact(1000, 100) });
+  assert.deepEqual(less?.metered, { value: 0.00047 });
+  const more = twoModels([metered, small], { turnUsage: exact(9000, 100) });
+  assert.deepEqual(more?.metered, { value: 0.00047, lower_bound: true });
+  assert.equal(
+    twoModels([undefined, undefined], { turnUsage: exact(2000, 200) })?.metered,
+    null,
+  );
+});
+
+test("each model uses its own part of a plan", () => {
+  const side = { ...go, limits: { five_hours: 1, week: 1, month: 1 } };
+  const cost = twoModels([go, side], { own: go });
+  assert.deepEqual(cost?.metered, { value: 0 });
+  // 0.00032 / 15 + 0.00032 / 1
+  assert.equal(cost?.quota_fraction?.month, 0.000341333333);
+});
+
+test("counts of several requests have the lower price and a mark", () => {
+  const cost = (several: boolean) => {
+    const recorder = start();
+    const session = recorder.run.child("session_open");
+    const turn = recorder.run.child("round").turn(session, metered);
+    const call = turn.child(
+      "model_call",
+      several ? { "estafeta.usage.several_requests": true } : {},
+    );
+    call.usage(exact(300_000, 0));
+    call.end();
+    turn.end();
+    return recorder.finish({ status: "succeeded" });
+  };
+  assert.deepEqual(cost(false).cost?.metered, { value: 0.12 });
+  const total = cost(true);
+  assert.deepEqual(total.cost?.metered, { value: 0.06, lower_bound: true });
+  // nobody knows when the requests ran
+  assert.equal(total.seconds.model, null);
+  assert.equal(total.output_tokens_per_second, null);
+});
+
+test("several requests can have run at any time of the turn", () => {
+  wall = Date.parse("2026-12-21T03:30Z");
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run
+    .child("round")
+    .turn(session, { ...metered, price: { currency: "USD", model: flash } });
+  wall = Date.parse("2026-12-21T04:30Z");
+  const call = turn.child("model_call", {
+    "estafeta.usage.several_requests": true,
+  });
+  call.usage(exact(1_000_000, 0));
+  call.end();
+  turn.end();
+  assert.deepEqual(recorder.finish({ status: "succeeded" }).cost?.metered, {
+    value: 0.15,
+    lower_bound: true,
+  });
+});
+
+test("only a model call has a price of its own", () => {
+  const recorder = start();
+  assert.throws(() => recorder.run.price(metered), /only a model call/);
+  assert.throws(
+    () =>
+      recorder.run.child("round", { "estafeta.usage.several_requests": true }),
+    /only a model call/,
+  );
+});
+
+test("a run that crashed after a priced turn names its price table", () => {
+  const records = readTrace(run([go]).file);
+  const { context } = summarize(records.slice(0, -1));
+  assert.equal(context["estafeta.version.prices"], "0123456789ab");
+});
+
+test("a turn on a flat plan without prices makes the quota unknown", () => {
+  assert.equal(run([go, undefined]).cost?.quota_fraction, null);
+  // a turn that no plan pays for says nothing about the quota
+  const recorder = start();
+  const session = recorder.run.child("session_open");
+  const first = recorder.run.child("round").turn(session, go);
+  first.usage(use);
+  first.end();
+  const review = recorder.run.child("round");
+  review.describe({ "estafeta.billing": "metered" });
+  review.turn(session).end();
+  assert.ok(recorder.finish({ status: "succeeded" }).cost?.quota_fraction);
+});

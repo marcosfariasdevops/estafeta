@@ -35,7 +35,9 @@ The three start spans belong to the round when that round opens its own session,
 
 Each span has a trace id (the run), its own id, its parent's id, a name, a start and an end, a status (`ok`, `error`, `cancelled`) and attributes. Start and end are monotonic nanoseconds from the start of the run; the trace header holds the wall-clock start. The span status says how that part ended; the run status in the summary (such as `succeeded` or `interrupted`) says how the work ended. On Linux the monotonic clock is shared by the host and the jail, so spans from both sides can be compared.
 
-A `model_call` span is never inferred from the text stream.
+The recorder stamps a span when the host starts and ends it. A start or an end that comes from the driver in the jail, or from the log of a harness, can replace that time (#96). It is untrusted, so it is moved between the start of the parent and now. A time from one clock is converted to the other by its age. Work of estafeta after a turn, such as an estimate, is not in the time of that turn or its session.
+
+A `model_call` span is never inferred from the text stream. Claude Code reports a total per model for a whole turn, and no single requests. Such a total is a `model_call` with `estafeta.usage.several_requests`: its times say nothing, so the model time and the output rate of that turn are `unknown`.
 
 ### Attribute names
 
@@ -92,13 +94,15 @@ When both levels have numbers, a total uses the turns only, so nothing counts tw
 | Quota fraction, per quota window | ratio | `flat` only: metered-equivalent cost ÷ plan limit, when the plan states its limit in money | `run` | `estafeta.cost.quota_fraction` |
 | Cost reported by the agent | currency it reports | adapter | `turn` | `estafeta.cost.reported` |
 
-The usage endpoint of a flat plan returns an account total, so the difference between the readings before and after a run is a check and not a measure of that run (ADR 0003). The quota fraction is `unknown` when the plan does not state its limit in money.
+The usage endpoint of a flat plan returns an account total, so the difference between the readings before and after a run is a check and not a measure of that run (ADR 0003). The quota fraction is `unknown` when the plan does not state its limit in money, or when a turn on a `flat` plan has no prices.
 
 The currency is in `estafeta.cost.currency`, and that of the reported cost in `estafeta.cost.reported.currency`. The price can depend on the time of the day, so a `turn` and a `model_call` have `estafeta.time.started_at` and `estafeta.time.ended_at` from the system clock.
 
 A turn on a `flat` plan that may overflow has `estafeta.cost.may_overflow` instead of a metered cost. The run has `estafeta.cost.plan_stayed_below_limit` when every plan was below its limit before and after it and no quota window was reset in between; the cost of those turns is then 0. The quota windows are five hours, a week and a month.
 
 Where a detail that changes the price is missing, such as the part of the input that came from the cache, the cheapest price that is possible applies and the cost is a lower bound. The one exception is a public holiday without peak hours, which the table does not know. [pricing.md](../pricing.md) lists the cases. A cost from estimated tokens is as uncertain as they are: its reader has to look at the sources of the tokens.
+
+A turn can use more than one model, as Claude Code does with a small one on the side. Its cost is then the sum of its model calls, each at the price of its own model. When the calls of a turn name different models and one of them was recorded without its price, the cost of the turn is `unknown`. When the turn reports more tokens than its priced calls, the cost is a lower bound. A `model_call` that stands for several requests has the price of small requests, with the mark of a lower bound when the total is above the size where a request costs more.
 
 The agent's own cost is kept for comparison and never replaces the computed one. A missing price makes the cost `unknown`. `free` runs keep their token counts.
 
@@ -184,12 +188,13 @@ A fallback or a review may use another profile, so a `round` repeats the fields 
 ### Privacy and trust
 
 - Traces hold no keys, prompts, model text, tool arguments or tool output. An opt-in keeps the brief.
+- A secret in a value is replaced by the word `redacted`, and secrets that overlap by one word together. A name in the context that becomes too long is only that word.
 - Tool calls are recorded by ACP kind, not by title, because a title can hold paths, commands or model text. Errors are recorded as a code, not as a message.
 - Numbers from an adapter come from inside the jail and are untrusted: they are checked against the schema, and a negative or malformed count becomes `unknown`.
 
 ### Price table
 
-Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. Turns and model calls have the wall-clock time of their start and end for this. The format is in [pricing.md](../pricing.md).
+Prices live in a versioned file in this repository. Each backend has a fixed source, a script updates the file and a person reviews the diff. Each summary records the version of the table it used, so a cost can be computed again. Each priced turn has it too, for a run that crashed. Turns and model calls have the wall-clock time of their start and end for this. The format is in [pricing.md](../pricing.md).
 
 ## What the spikes must record
 

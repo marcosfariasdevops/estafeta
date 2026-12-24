@@ -26,6 +26,10 @@ export function summarize(records: TraceRecord[]): RunSummary {
   const run = named("run")[0];
   const turns = named("turn");
   const attributes = run?.attributes ?? {};
+  // the run span has it too, but not when the run crashed
+  const prices = turns
+    .flatMap(({ context }) => context?.["estafeta.version.prices"] ?? [])
+    .at(-1);
   const calls = ({ id }: { id: string }) =>
     named("model_call").filter(({ parent_id }) => parent_id === id);
   /** Written with the run span only. */
@@ -70,7 +74,11 @@ export function summarize(records: TraceRecord[]): RunSummary {
     }),
     observations: counted("estafeta.run.observations"),
     rounds: named("round").length,
-    context: { ...header.context, ...run?.context } as RunContext,
+    context: {
+      ...header.context,
+      ...(prices !== undefined && { "estafeta.version.prices": prices }),
+      ...run?.context,
+    } as RunContext,
     ...((turns.length > 0 || !run) && { usage, cost: costTotals(turns, run) }),
     seconds: {
       wall: ifEnded(run && seconds(run)),

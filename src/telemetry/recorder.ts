@@ -1,7 +1,7 @@
 import { appendFileSync, closeSync, mkdirSync, openSync } from "node:fs";
 import { join } from "node:path";
 import type {
-  ModelPrice,
+  Billing,
   QuotaWindows,
   ReviewOutcome,
   RunContext,
@@ -16,7 +16,12 @@ import type {
   TraceSpan,
 } from "../generated/schemas.ts";
 import { stateDir } from "../paths.ts";
-import { type Amount, addAmounts, costOf } from "../pricing/cost.ts";
+import {
+  type Amount,
+  addAmounts,
+  costOf,
+  type Period,
+} from "../pricing/cost.ts";
 import type { Pricing } from "../pricing/table.ts";
 import { check, InputError } from "../validation.ts";
 import {
@@ -61,6 +66,22 @@ export interface Options {
   clock?: () => bigint;
   /** Milliseconds since 1970, for the prices that depend on the time of the day. */
   wallClock?: () => number;
+}
+
+/**
+ * When something happened, as the driver or the log of a harness says it. One
+ * clock is enough: the other one follows from how long ago it was.
+ */
+export interface Time {
+  /** The clock of the recorder, which the host and the jail share. */
+  monotonic?: bigint;
+  /** Milliseconds since 1970. */
+  wall?: number;
+}
+/** The same in nanoseconds since the start of the run, and on the wall clock. */
+interface Moment {
+  ns: number;
+  wall: number;
 }
 
 export interface Outcome {
@@ -118,7 +139,7 @@ export class Recorder {
       schema_version: 1,
       trace_id: runId,
       started_at: new Date(this.wallTime()).toISOString(),
-      context: this.clean(context),
+      context: this.cleanContext(context),
       ...(brief !== undefined && { brief: this.clean(brief) }),
     };
     must("trace#/$defs/header", header);
@@ -188,6 +209,20 @@ export class Recorder {
     return Number(this.#clock() - this.#start);
   }
 
+  /** @internal The moment of a time, now when it has none or a broken one. */
+  moment(time: Time = {}): Moment {
+    const now = { ns: this.now(), wall: this.wallTime() };
+    const wall = Number.isFinite(time.wall) ? time.wall : undefined;
+    const ns =
+      time.monotonic !== undefined
+        ? Number(time.monotonic - this.#start)
+        : now.ns - (now.wall - (wall ?? now.wall)) * 1e6;
+    return {
+      ns: Math.round(ns),
+      wall: wall ?? now.wall - (now.ns - ns) / 1e6,
+    };
+  }
+
   /** @internal The monotonic clock stops while the machine sleeps, so prices need this one. */
   wallTime(): number {
     return (this.#options.wallClock ?? Date.now)();
@@ -235,6 +270,33 @@ export class Recorder {
     return redact(value, this.#options.secrets ?? []);
   }
 
+  /** @internal The same for a context. A name that the word made too long is only the word. */
+  cleanContext<T extends Partial<RunContext>>(context: T): T {
+    const clean = this.clean(context) as Record<string, unknown>;
+    const before = context as Record<string, unknown>;
+    const refuses = (key: string, value: unknown) =>
+      check("common#/$defs/runContext", { [key]: value }, { trusted: true })
+        .length > 0;
+    const { "estafeta.skills": skills } = context;
+    for (const [key, value] of Object.entries(clean)) {
+      if (!refuses(key, value) || refuses(key, before[key])) continue;
+      clean[key] =
+        key === "estafeta.skills"
+          ? skills?.map((skill) => {
+              const { name } = this.clean(skill);
+              const long = refuses("estafeta.profile", name);
+              return { ...skill, name: long ? "redacted" : name };
+            })
+          : "redacted";
+    }
+    return clean as T;
+  }
+
+  /** @internal The billing of the run, where no round or turn has another. */
+  get billing(): Billing {
+    return this.#options.context["estafeta.billing"];
+  }
+
   /** @internal The text in the line must be clean already. */
   write(record: TraceRecord): void {
     // the number of a closed file can already belong to another one
@@ -260,11 +322,14 @@ export class Span {
   readonly name: SpanName;
   readonly #recorder: Recorder;
   readonly #parent: Span | undefined;
-  readonly #start: number;
-  readonly #wallStart: number;
-  #wallEnd = 0;
-  /** When each model call of this turn ran. */
-  readonly #callTimes = new Map<string, { start: number; end: number }>();
+  readonly #start: Moment;
+  /** When its work was over, if that was before `end`. */
+  #stopped: Moment | undefined;
+  #end: Moment | undefined;
+  /** The model calls of this turn that ended. */
+  readonly #calls = new Map<string, Span>();
+  /** The end of the last part. */
+  #latest: Moment | undefined;
   #attributes: SpanAttributes = {};
   #estimators: Estimators = {};
   #context: Partial<RunContext> | undefined;
@@ -275,17 +340,36 @@ export class Span {
   #done = false;
 
   /** @internal */
-  constructor(recorder: Recorder, name: SpanName, parent?: Span) {
+  constructor(recorder: Recorder, name: SpanName, parent?: Span, start?: Time) {
     this.#recorder = recorder;
     this.name = name;
     this.#parent = parent;
     this.id = recorder.nextId();
-    this.#start = name === "run" ? 0 : recorder.now();
-    this.#wallStart = recorder.wallTime();
+    this.#start =
+      name === "run"
+        ? { ns: 0, wall: recorder.wallTime() }
+        : this.#within(
+            recorder.moment(start),
+            parent ? parent.#start : undefined,
+          );
   }
 
-  /** Starts a part of this span. */
-  child(name: SpanName, attributes: SpanAttributes = {}): Span {
+  /** This moment, or the nearest one from `from` to now or to where the parent stopped. */
+  #within({ ns, wall }: Moment, from?: Moment): Moment {
+    const parent = this.#parent;
+    const to =
+      (parent ? parent.#stopped : undefined) ?? this.#recorder.moment();
+    return {
+      ns: Math.max(Math.min(ns, to.ns), from?.ns ?? 0),
+      wall: Math.max(Math.min(wall, to.wall), from?.wall ?? 0),
+    };
+  }
+
+  /**
+   * Starts a part of this span, now or at the given time. That time can come
+   * from the jail: it is moved into this span and never after now.
+   */
+  child(name: SpanName, attributes: SpanAttributes = {}, start?: Time): Span {
     this.#mustBeOpen();
     if (!parents[name].includes(this.name))
       throw new Error(`a ${name} span cannot be in a ${this.name} span`);
@@ -296,7 +380,12 @@ export class Span {
       attributes["estafeta.tool.kind"] === undefined
     )
       throw new Error(`a ${name} needs its kind; use tool()`);
-    const span = new Span(this.#recorder, name, this);
+    if (
+      name !== "model_call" &&
+      attributes["estafeta.usage.several_requests"] !== undefined
+    )
+      throw new Error("only a model call can stand for several requests");
+    const span = new Span(this.#recorder, name, this, start);
     span.set(attributes);
     this.#open.add(span);
     return span;
@@ -306,25 +395,44 @@ export class Span {
    * Starts a turn of the session that this session_open span opened. Without
    * `pricing` its cost is unknown.
    */
-  turn(session: Span, pricing?: Pricing): Span {
+  turn(session: Span, pricing?: Pricing, start?: Time): Span {
     if (session.name !== "session_open")
       throw new Error("a turn needs the session_open span of its session");
-    const turn = this.child("turn", { "estafeta.session": session.id });
+    const turn = this.child("turn", { "estafeta.session": session.id }, start);
     turn.#pricing = pricing;
-    if (pricing)
-      this.#recorder.run.describe({
-        "estafeta.version.prices": pricing.version,
-      });
+    if (pricing) {
+      const version = { "estafeta.version.prices": pricing.version };
+      this.#recorder.run.describe(version);
+      // a run that crashes has no run span
+      turn.describe(version);
+    }
     return turn;
   }
 
+  /**
+   * The prices of this model call, where its turn used more than one model.
+   * They come from the same table as those of the turn.
+   */
+  price(pricing: Pricing): void {
+    this.#mustBeOpen();
+    if (this.name !== "model_call")
+      throw new Error("only a model call has a price of its own; use turn()");
+    this.#pricing = pricing;
+  }
+
   /** Starts a tool call or a permission request. A kind that ACP does not know is "other". */
-  tool(name: "tool_call" | "permission_request", kind: unknown): Span {
+  tool(
+    name: "tool_call" | "permission_request",
+    kind: unknown,
+    start?: Time,
+  ): Span {
     const known = !check("common#/$defs/toolKind", kind, { trusted: true })
       .length;
-    return this.child(name, {
-      "estafeta.tool.kind": known ? (kind as ToolKind) : "other",
-    });
+    return this.child(
+      name,
+      { "estafeta.tool.kind": known ? (kind as ToolKind) : "other" },
+      start,
+    );
   }
 
   /** Adds attributes. An invalid one throws an InputError and changes nothing. */
@@ -345,18 +453,18 @@ export class Span {
   /** What differs from the run in this part, such as the profile of a review. */
   describe(context: Partial<RunContext>): void {
     this.#mustBeOpen();
-    const clean = this.#recorder.clean(context);
+    const clean = this.#recorder.cleanContext(context);
     must("common#/$defs/runContext", clean);
     this.#context = { ...this.#context, ...clean };
   }
 
   /** The model that the adapter says it used. Anything but a model id is left out. */
   answeredBy(model: unknown): void {
-    try {
-      this.describe({ "gen_ai.response.model": model as string });
-    } catch (error) {
-      if (!(error instanceof InputError)) throw error;
-    }
+    this.#mustBeOpen();
+    if (typeof model !== "string") return;
+    const context = { "gen_ai.response.model": this.#recorder.clean(model) };
+    if (!check("common#/$defs/runContext", context, { trusted: true }).length)
+      this.#context = { ...this.#context, ...context };
   }
 
   /** Adds token counts; the strongest source of each one stays. */
@@ -439,6 +547,24 @@ export class Span {
   }
 
   /**
+   * The work of this span was over now, or at the given time. What follows
+   * until `end`, such as an estimate, does not count as its time. The first
+   * call decides, and a part that has ended later moves it.
+   */
+  stop(time?: Time): void {
+    this.#mustBeOpen();
+    this.#stopped ??= this.#within(
+      this.#recorder.moment(time),
+      later(this.#start, this.#latest),
+    );
+  }
+
+  /** Whether the span has ended. */
+  get ended(): boolean {
+    return this.#done;
+  }
+
+  /**
    * Ends the span and what is still open in it. Ending it again does nothing.
    * The run ends with `finish`.
    */
@@ -451,7 +577,7 @@ export class Span {
   close(status: SpanStatus, errorCode?: string): void {
     if (this.#done) return;
     const code = "trace#/$defs/span/properties/error_code";
-    if (errorCode !== undefined) must(code, errorCode);
+    if (errorCode !== undefined) must(code, errorCode, "error code");
     let cleanCode = this.#recorder.clean(errorCode);
     // the word can make a code too long
     if (
@@ -459,13 +585,15 @@ export class Span {
       check(code, cleanCode, { trusted: true }).length
     )
       cleanCode = "redacted";
+    this.stop();
     this.closeChildren();
+    const end = this.#stopped as Moment;
+    this.#end = end;
     if (status !== "ok") this.#markPartialUsage();
     if (this.name === "turn" || this.name === "model_call") {
-      this.#wallEnd = this.#recorder.wallTime();
       this.set({
-        "estafeta.time.started_at": new Date(this.#wallStart).toISOString(),
-        "estafeta.time.ended_at": new Date(this.#wallEnd).toISOString(),
+        "estafeta.time.started_at": new Date(this.#start.wall).toISOString(),
+        "estafeta.time.ended_at": new Date(end.wall).toISOString(),
       });
     }
     if (this.name === "turn") {
@@ -473,7 +601,7 @@ export class Span {
       this.#priceTurn(status === "ok");
     }
     if (this.name === "permission_request")
-      this.set({
+      this.#replace({
         // nobody answered it
         "estafeta.permission.outcome": "cancelled",
         ...this.#attributes,
@@ -484,8 +612,8 @@ export class Span {
       id: this.id,
       ...(this.#parent && { parent_id: this.#parent.id }),
       name: this.name,
-      start_ns: this.#start,
-      end_ns: this.#recorder.now(),
+      start_ns: this.#start.ns,
+      end_ns: end.ns,
       status,
       ...(cleanCode !== undefined && { error_code: cleanCode }),
       ...(this.#context && { context: this.#context }),
@@ -504,12 +632,10 @@ export class Span {
   /** @internal */
   childEnded(child: Span, span: TraceSpan): void {
     this.#open.delete(child);
+    if (child.#end) this.#latest = later(child.#end, this.#latest);
     if (this.name !== "turn") return;
     this.#ended.push(span);
-    this.#callTimes.set(child.id, {
-      start: child.#wallStart,
-      end: child.#wallEnd,
-    });
+    if (child.name === "model_call") this.#calls.set(child.id, child);
   }
 
   #measureTurn(status: SpanStatus): void {
@@ -520,10 +646,16 @@ export class Span {
       "estafeta.time.permission_wait": union("permission_request"),
     });
     // never taken from other times: an adapter without model calls leaves it unknown
-    if (!this.#ended.some(({ name }) => name === "model_call")) return;
+    const calls = this.#ended.filter(({ name }) => name === "model_call");
+    if (
+      !calls.length ||
+      calls.some(
+        ({ attributes }) => attributes["estafeta.usage.several_requests"],
+      )
+    )
+      return;
     const model = union("model_call");
     this.set({ "estafeta.time.model": model });
-    const calls = this.#ended.filter(({ name }) => name === "model_call");
     const turn = { id: this.id, attributes: this.#attributes, status };
     const output = totalTokens(
       usageSpans([turn], () => calls, "output"),
@@ -545,15 +677,39 @@ export class Span {
         this.set({ [`estafeta.usage.${name}.lower_bound`]: true });
   }
 
+  /** The billing of this part: its own, or the one of what it belongs to. */
+  #billing(): Billing {
+    const parent = this.#parent;
+    return (
+      this.#context?.["estafeta.billing"] ??
+      (parent ? parent.#billing() : this.#recorder.billing)
+    );
+  }
+
   #priceTurn(complete: boolean): void {
-    if (!this.#pricing) return;
-    const { billing, account, mayOverflow, price, limits } = this.#pricing;
-    const found = price && this.#equivalentCost(price.model);
-    const equivalent: Amount | undefined =
-      found && !complete ? { ...found, lower_bound: true } : found;
-    if (price && equivalent)
+    if (!this.#pricing) {
+      // its use of the plan is missing from the total
+      if (this.#billing() === "flat") this.#recorder.addQuota("", undefined);
+      return;
+    }
+    const { billing, account, mayOverflow } = this.#pricing;
+    const parts = this.#costs()?.map(({ amount, ...part }) => ({
+      ...part,
+      amount:
+        amount && !complete
+          ? { ...amount, lower_bound: true as const }
+          : amount,
+    }));
+    const [currency, ...others] = new Set(
+      parts?.map(({ pricing }) => pricing.price?.currency),
+    );
+    const equivalent =
+      parts && currency && !others.length
+        ? addAmounts(parts.map(({ amount }) => amount))
+        : undefined;
+    if (currency && equivalent)
       this.set({
-        "estafeta.cost.currency": price.currency,
+        "estafeta.cost.currency": currency,
         "estafeta.cost.metered_equivalent": equivalent.value,
         ...(equivalent.lower_bound && {
           "estafeta.cost.metered_equivalent.lower_bound": true,
@@ -569,57 +725,109 @@ export class Span {
         }),
       });
     if (billing !== "flat") return;
-    const part = (limit: number): Amount => ({
-      ...(equivalent as Amount),
-      value: (equivalent as Amount).value / limit,
-    });
+    // a plan can have another limit for each model
+    const use = (window: keyof QuotaWindows) =>
+      addAmounts(
+        (equivalent ? (parts ?? []) : [undefined]).map((part) => {
+          const limit = part?.pricing.limits?.[window];
+          return part?.amount && limit !== undefined
+            ? { ...part.amount, value: part.amount.value / limit }
+            : undefined;
+        }),
+      );
+    const [five_hours, week, month] = [
+      use("five_hours"),
+      use("week"),
+      use("month"),
+    ];
     this.#recorder.addQuota(
       account,
-      equivalent &&
-        limits && {
-          five_hours: part(limits.five_hours),
-          week: part(limits.week),
-          month: part(limits.month),
-        },
+      five_hours && week && month && { five_hours, week, month },
     );
   }
 
-  /** What the tokens of this turn cost at the metered price. */
-  #equivalentCost(price: ModelPrice): Amount | undefined {
+  /**
+   * What the tokens of this turn cost at the metered price: of each model call,
+   * or of the turn. Undefined when the turn used models without a price.
+   */
+  #costs(): { pricing: Pricing; amount: Amount | undefined }[] | undefined {
+    const pricing = this.#pricing as Pricing;
     const calls = this.#ended.filter(({ name }) => name === "model_call");
+    const spans = [...this.#calls.values()];
+    const ownPrices = spans.some((call) => call.#pricing);
+    const models = new Set(
+      spans.map(
+        (call) =>
+          call.#context?.["gen_ai.response.model"] ??
+          call.#context?.["gen_ai.request.model"],
+      ),
+    );
+    if (models.size > 1 && !spans.every((call) => call.#pricing))
+      return undefined;
+
     const turn = { id: this.id, attributes: this.#attributes };
-    const now = { start: this.#wallStart, end: this.#wallEnd };
+    const now = {
+      start: this.#start.wall,
+      end: (this.#end ?? this.#start).wall,
+    };
+    const both = ["input", "output"] as const;
     // the calls say more about the size and the time of each request
-    const fromCalls = (["input", "output"] as const).every(
+    const fromCalls = both.every(
       (metric) => usageSpans([turn], () => calls, metric)[0] !== turn,
     );
-    if (fromCalls)
-      return addAmounts(
-        calls.map((call) =>
-          costOf(
-            countsOf([call], () => []),
-            price,
-            {
-              ...(this.#callTimes.get(call.id) ?? now),
-              oneRequest: true,
-            },
+    const cost = (
+      { price }: Pricing,
+      counts: Record<Metric, TokenCount>,
+      period: Period,
+    ) => price && costOf(counts, price.model, period);
+    if (!fromCalls && !ownPrices)
+      return [
+        {
+          pricing,
+          amount: cost(
+            pricing,
+            countsOf([turn], () => calls),
+            { ...now, oneRequest: false },
           ),
-        ),
-      );
-    return costOf(
-      countsOf([turn], () => calls),
-      price,
-      {
-        ...now,
-        oneRequest: false,
-      },
+        },
+      ];
+    // the turn knows of tokens that no call has
+    const missing = both.some(
+      (metric) =>
+        (totalTokens([turn], metric).value ?? 0) >
+        (totalTokens(calls, metric).value ?? 0),
     );
+    return calls.map((call) => {
+      const span = this.#calls.get(call.id);
+      const own = (span ? span.#pricing : undefined) ?? pricing;
+      const several = call.attributes["estafeta.usage.several_requests"];
+      const amount = cost(
+        own,
+        countsOf([call], () => []),
+        {
+          // nobody knows when in the turn several requests ran
+          ...(span && !several
+            ? { start: span.#start.wall, end: (span.#end ?? span.#start).wall }
+            : now),
+          oneRequest: !several,
+        },
+      );
+      return {
+        pricing: own,
+        amount: amount && missing ? { ...amount, lower_bound: true } : amount,
+      };
+    });
   }
 
   #mustBeOpen(): void {
     if (this.#done) throw new Error(`the ${this.name} span has ended`);
   }
 }
+
+const later = (one: Moment, other: Moment | undefined): Moment =>
+  other
+    ? { ns: Math.max(one.ns, other.ns), wall: Math.max(one.wall, other.wall) }
+    : one;
 
 type QuotaUse = Record<keyof QuotaWindows, Amount>;
 
@@ -633,23 +841,13 @@ const fixed =
   /^(estafeta\.(contract\.kind|time\.(started|ended)_at|cost\.(reported\.)?currency|billing|session|tool\.kind|permission\.outcome|run\.status|run\.review_outcome|usage\..*\.source)|sha256|mode|delivery)$/;
 
 /**
- * A copy without the secrets. The longest goes first, because one can hold
- * another. The word that replaces them is valid in an identifier too.
+ * A copy without the secrets. The word that replaces them is valid in an
+ * identifier too.
  */
 function redact<T>(value: T, secrets: string[]): T {
-  const known = secrets.filter(Boolean).toSorted((a, b) => b.length - a.length);
-  // one pass, so that a short secret is not found in the word itself
-  const any =
-    known.length > 0 &&
-    new RegExp(
-      known
-        .map((secret) => secret.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"))
-        .join("|"),
-      "g",
-    );
+  const known = secrets.filter(Boolean);
   const clean = (item: unknown): unknown => {
-    if (typeof item === "string")
-      return any ? item.replace(any, "redacted") : item;
+    if (typeof item === "string") return redactText(item, known);
     if (Array.isArray(item)) return item.map(clean);
     if (typeof item === "object" && item !== null)
       return Object.fromEntries(
@@ -661,4 +859,27 @@ function redact<T>(value: T, secrets: string[]): T {
     return item;
   };
   return clean(value) as T;
+}
+
+/**
+ * Finds every secret in the original text before it replaces one: secrets can
+ * overlap, and a short one can be part of the word itself.
+ */
+function redactText(text: string, secrets: string[]): string {
+  const found: { from: number; to: number }[] = [];
+  for (const secret of secrets)
+    for (
+      let from = text.indexOf(secret);
+      from >= 0;
+      from = text.indexOf(secret, from + 1)
+    )
+      found.push({ from, to: from + secret.length });
+  let clean = "";
+  let done = 0;
+  for (const { from, to } of found.sort((a, b) => a.from - b.from)) {
+    // one that starts inside the last one is covered by its word
+    if (from >= done) clean += `${text.slice(done, from)}redacted`;
+    done = Math.max(done, to);
+  }
+  return clean + text.slice(done);
 }

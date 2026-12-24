@@ -1396,6 +1396,10 @@ export interface SpanAttributes {
    */
   "estafeta.usage.estimator"?: string;
   /**
+   * On a model call: its counts add up several requests to one model, and nobody knows when each ran.
+   */
+  "estafeta.usage.several_requests"?: true;
+  /**
    * On a turn: the id of the session_open span of its session.
    */
   "estafeta.session"?: string;

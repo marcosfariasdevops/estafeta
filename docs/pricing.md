@@ -43,7 +43,9 @@ A cost is unknown when the model has no price, or when the input or the output i
 - the turn wrote to the cache, or may have: the table has only the lowest price, and a write that lasts longer costs more;
 - the turn was cancelled or failed;
 - the turn crosses the start or the end of the peak hours;
-- the input of the whole turn is above the size where a request costs more, and the harness does not show each request.
+- the input of the whole turn is above the size where a request costs more, and the harness does not show each request;
+- a harness reports only a total per model for several requests, and that total is above this size;
+- the turn reports more tokens than its model calls, and the calls have their own prices.
 
 ## Known limits
 
