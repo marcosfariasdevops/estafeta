@@ -1,6 +1,14 @@
 import { existsSync } from "node:fs";
 import type { ResolvedSession } from "../config/resolve.ts";
-import { configPaths, followLinks, loginPaths, stateDir } from "../paths.ts";
+import type { Config } from "../generated/schemas.ts";
+import {
+  configPaths,
+  expandHome,
+  followLinks,
+  loginPaths,
+  stateDir,
+} from "../paths.ts";
+import type { Problem } from "../validation.ts";
 import type { Repository } from "./privacy.ts";
 
 /** Whether `path` is `parent` or lies below it. Both are absolute and normalized. */
@@ -29,6 +37,23 @@ export function toolInWorkspace(
 ): string | undefined {
   return sandbox.tools.find((tool) =>
     [...paths, ...aliases].some((path) => overlap(tool, path)),
+  );
+}
+
+/** The tools of the sandbox policies that do not exist: probably typing errors. */
+export function missingTools({ sandbox = {} }: Config): Problem[] {
+  return Object.entries(sandbox).flatMap(([name, { tools = [] }]) =>
+    tools.flatMap((path, i) => {
+      const full = expandHome(path);
+      return existsSync(full)
+        ? []
+        : [
+            {
+              key: `sandbox.${name}.tools[${i}]`,
+              message: `${full} does not exist, so the jail does not have it`,
+            },
+          ];
+    }),
   );
 }
 

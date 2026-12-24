@@ -13,7 +13,7 @@ import {
   missingPaths,
   refuseSession,
 } from "../policy/privacy.ts";
-import { toolInWorkspace } from "../policy/protected.ts";
+import { missingTools, toolInWorkspace } from "../policy/protected.ts";
 import { InputError, type Problem } from "../validation.ts";
 
 /** Checks the user's configuration and these contracts. */
@@ -22,7 +22,7 @@ export function validate(contracts: string[]): ValidationReport {
   const own = report("ESTAFETA_CONFIG", (entry) => {
     entry.file = configFile();
     config = loadConfig(entry.file);
-    entry.warnings = missingPaths(config);
+    entry.warnings = [...missingPaths(config), ...missingTools(config)];
     return [];
   });
   const files = [
@@ -118,6 +118,18 @@ function checkAgainst(
           warnings.push({
             key: "on_fail",
             message: `privacy rules forbid every fallback of ${name} here`,
+          });
+        else if (
+          repository &&
+          fallbacks.every(
+            (next) =>
+              refuseSession(config, repository, next) ||
+              toolInWorkspace(next, repository),
+          )
+        )
+          warnings.push({
+            key: "on_fail",
+            message: `privacy rules, or tools in or around the workspace, forbid every fallback of ${name} here`,
           });
       }
     } catch (error) {

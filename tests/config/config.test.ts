@@ -344,6 +344,7 @@ function withHome(run: (home: string) => void) {
     "XDG_STATE_HOME",
     "XDG_DATA_HOME",
     "CODEX_HOME",
+    "CARGO_HOME",
   ];
   const saved = names.map((name) => [name, process.env[name]] as const);
   for (const name of names) delete process.env[name];
@@ -396,6 +397,10 @@ test("tools cannot open estafeta's own directories or a login", () => {
     symlinkSync(join(home, ".codex"), join(home, "link"));
     refused(tools("~/link"), "sandbox.s.tools[0]", /logins or keys/);
     assert.ok(problems(tools("/")).length);
+    mkdirSync(join(home, "rust"));
+    writeFileSync(join(home, "rust", "credentials.toml"), "");
+    process.env.CARGO_HOME = join(home, "rust");
+    refused(tools("~/rust"), "sandbox.s.tools[0]", /logins or keys/);
   });
 });
 
@@ -416,4 +421,11 @@ test("the host of an MCP server must be open in the policy of the profile", () =
     /a\.m\.example/,
   );
   refused(config({ sandbox: "s" }, "https://[::"), at, /not a valid URL/);
+  // the advice to add it would only lead to the next error
+  for (const url of [
+    "https://localhost:1",
+    "https://[::1]/",
+    "https://m.example.",
+  ])
+    refused(config({ sandbox: "s" }, url), at, /allow_hosts cannot hold/);
 });

@@ -94,6 +94,7 @@ export function loginPaths(): string[] {
   const homes = {
     codex: of("CODEX_HOME", ".codex"),
     claude: of("CLAUDE_CONFIG_DIR", ".claude"),
+    cargo: of("CARGO_HOME", ".cargo"),
     data: of("XDG_DATA_HOME", ".local/share"),
     config: of("XDG_CONFIG_HOME", ".config"),
   };
@@ -105,6 +106,7 @@ export function loginPaths(): string[] {
     ...homes.claude,
     ...below(homes.claude, ".credentials.json"),
     ...of("DSH_HOME", ".dsh"),
+    ...below(homes.cargo, "credentials", "credentials.toml"),
     ...below(homes.data, "opencode", "opencode/auth.json", "keyrings"),
     ...below(
       homes.config,
@@ -131,8 +133,9 @@ export function loginPaths(): string[] {
       ".npmrc",
       ".pypirc",
       ".git-credentials",
-      ".cargo/credentials",
-      ".cargo/credentials.toml",
+      ".m2/settings.xml",
+      ".gradle/gradle.properties",
+      ".gem/credentials",
       ".vault-token",
     ),
   ];

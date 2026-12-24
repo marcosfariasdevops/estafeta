@@ -104,12 +104,13 @@ test("validate refuses tools that lie in the workspace", () => {
   symlinkSync(join(root, "bin"), join(dir, "opt", "link"));
   const git = spawnSync("git", ["init", "-q"], { cwd: root });
   assert.equal(git.status, 0);
-  const run = (path: string, cwd: string) => {
+  const run = (path: string, cwd: string, change = "", kind = "locate") => {
+    const model = 'harness = "codex"\nmodel = "m"\n';
     writeFileSync(
       file,
-      `version = 1\n[sandbox.default]\ntools = ["${path}"]\n[profiles.p]\nharness = "codex"\nmodel = "m"\n`,
+      `version = 1\n[sandbox.default]\ntools = ["${path}"]\n[sandbox.none]\n[profiles.p]\n${model}[profiles.free]\n${model}sandbox = "none"\nfallbacks = ["p"]\n`,
     );
-    const contracts = contract("tooled.toml", 'profile = "p"', "locate");
+    const contracts = contract("tooled.toml", change || 'profile = "p"', kind);
     return estafeta(["validate", contracts], { cwd, env });
   };
   assert.equal(run("~/opt", "toolshop").status, 0);
@@ -120,6 +121,21 @@ test("validate refuses tools that lie in the workspace", () => {
       assert.equal(status, 2, `${path} in ${cwd}`);
       assert.match(stderr, /: profile: .*tools.*workspace/);
     }
+  mkdirSync(join(root, "deep", "tools"), { recursive: true });
+  assert.equal(run("~/toolshop/deep/tools", "toolshop").status, 2);
+  const review = 'profile = "free"\nreview = "always"\nreview_profile = "p"';
+  const reviewed = run("~/toolshop/bin", "toolshop", review, "implement");
+  assert.match(reviewed.stderr, /: review_profile: .*tools.*workspace/);
+  const next = 'profile = "free"\non_fail = "next-profile"';
+  const warned = run("~/toolshop/bin", "toolshop", next, "implement");
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stderr, /warning: on_fail: .*every fallback of free/);
+  const missing = run("~/no-tools", "toolshop");
+  assert.equal(missing.status, 0);
+  assert.match(
+    missing.stderr,
+    /warning: sandbox\.default\.tools\[0\]: .*no-tools does not exist/,
+  );
 });
 
 test("validate judges a workspace by the link that leads to it", () => {

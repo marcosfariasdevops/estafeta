@@ -161,6 +161,12 @@ function hostProblem(
   const { hostname } = new URL(url);
   // a policy that does not exist has an error of its own
   if (policy !== "default" && !Object.hasOwn(sandbox, policy)) return undefined;
+  const allow_hosts = [hostname];
+  if (
+    check("config#/$defs/sandboxPolicy", { allow_hosts }, { trusted: true })
+      .length
+  )
+    return `needs the host ${hostname}, and allow_hosts cannot hold it: only a domain name works there`;
   return sandbox[policy]?.allow_hosts?.includes(hostname)
     ? undefined
     : `needs the host ${hostname}; add it to allow_hosts of sandbox.${policy}`;
