@@ -765,6 +765,21 @@ test("a link in a directory that cannot be read is refused", {
   });
 });
 
+test("a home directory that cannot be entered does not refuse everything", {
+  skip: isRoot && "root can enter every directory",
+}, () => {
+  withHome((root, home) => {
+    process.env.ESTAFETA_CONFIG = join(root, "config", "profiles.toml");
+    process.env.XDG_STATE_HOME = join(root, "state");
+    chmodSync(home, 0);
+    try {
+      assert.deepEqual(problems({ ...locate, cwd: join(root, "repo") }), []);
+    } finally {
+      chmodSync(home, 0o700);
+    }
+  });
+});
+
 test("a login directory that leads to an unknown place refuses every path", () => {
   withHome((_, home) => {
     const odd = Buffer.concat([

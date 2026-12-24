@@ -32,7 +32,7 @@ export function configFile(): string {
 export function configPaths(): string[] {
   const file = configFile();
   const paths = [configDir(), dirname(file)];
-  for (const path of [file, configDir()]) paths.push(...followLinks(path));
+  for (const path of [file, configDir()]) paths.push(...ownPlaces(path));
   // a file inside one of the directories needs no entry of its own
   return [...new Set(paths)].filter(
     (path) => !paths.some((other) => path.startsWith(`${other}/`)),
@@ -121,6 +121,15 @@ export function followLinks(
   return [...steps];
 }
 
+/**
+ * The steps to a place to protect. An unknown end counts only when something is
+ * there: nothing can be read through a link to itself, or in a directory that
+ * the user cannot enter.
+ */
+function ownPlaces(path: string): string[] {
+  return followLinks(path).filter((step) => step !== "/" || existsSync(path));
+}
+
 function readEntry(path: string, name: string): Entry {
   // the links there lead each process to another place
   if (path === "/proc") return "unknown";
@@ -204,14 +213,7 @@ export function loginPaths(): string[] {
       ".vault-token",
     ),
   ];
-  // nothing can be read through a link that leads nowhere, such as to itself
-  const all = [
-    ...new Set(
-      paths.flatMap((path) =>
-        followLinks(path).filter((step) => step !== "/" || existsSync(path)),
-      ),
-    ),
-  ];
+  const all = [...new Set(paths.flatMap(ownPlaces))];
   return all.filter(
     (path) => !all.some((other) => path.startsWith(`${other}/`)),
   );
