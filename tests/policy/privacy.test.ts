@@ -145,6 +145,7 @@ test("a glob with many wildcards is matched quickly", () => {
   const rule = { r: { paths: [`/${"*a".repeat(60)}b`], deny: ["openai"] } };
   const repository = {
     paths: [`/${"a".repeat(300)}`],
+    places: [`/${"a".repeat(300)}`],
     aliases: [],
     remotes: [],
     mentions: [],
@@ -195,8 +196,15 @@ test("remotes have one form", () => {
     "git@github.com:acme/app.git",
     "git@github.com:/acme/app",
     "github.com:acme/app",
+    "https://github.com./acme/app",
+    "https://github.com.:443/acme/app",
+    "git@github.com.:acme/app",
+    "git::https://github.com/acme/app",
+    "GIT::git@github.com:acme/app",
+    "github.com./acme/app",
   ])
     assert.equal(normalizeRemote(url), "github.com/acme/app", url);
+  assert.equal(normalizeRemote("../app"), "../app");
 });
 
 test("every matching rule applies, deny wins, and default covers the rest", () => {
@@ -496,4 +504,94 @@ test("a remote with an @ in its password or a port in brackets is read", () => {
     "[git@github.com:22]:acme/app",
   ])
     assert.equal(normalizeRemote(url), "github.com/acme/app", url);
+});
+
+test("a rule for a linked worktree alone does not replace the default", () => {
+  const secret = create(join(dir, "secret"));
+  mkdirSync(join(dir, "scratch"));
+  const linked = join(dir, "scratch", "wt");
+  git(secret, "worktree", "add", "-q", linked);
+  const rules = {
+    scratch: { paths: ["~/scratch"], allow: ["google", "openai"] },
+    default: { deny: ["openai"] },
+  };
+  assert.equal(refusal(rules, "codex", secret)?.rule, "default");
+  assert.equal(refusal(rules, "codex", linked)?.rule, "default");
+  // rules that cover the worktree and the main repository together are enough
+  const main = { paths: ["~/secret"], allow: ["openai"] };
+  assert.equal(refusal({ ...rules, main }, "codex", linked), undefined);
+  // a rule for the main repository says nothing about where the worktree is
+  assert.equal(
+    refusal({ main, default: rules.default }, "codex", linked)?.rule,
+    "default",
+  );
+});
+
+test("a rule for a submodule replaces the default without its git directory", () => {
+  const rules = (...paths: string[]) => ({
+    open: { paths, allow: ["openai"] },
+    default: { deny: ["openai"] },
+  });
+  const lib = create(join(dir, "part"));
+  const sup = create(join(dir, "whole"));
+  const local = ["-c", "protocol.file.allow=always", "submodule"];
+  git(sup, ...local, "add", "-q", lib, "sub");
+  git(sup, "commit", "-qm", "sub");
+  const sub = join(sup, "sub");
+  assert.equal(refusal(rules("~/whole/sub"), "codex", sub), undefined);
+  // the files of a submodule in a linked worktree also belong to the main one
+  const second = join(dir, "wt-whole");
+  git(sup, "worktree", "add", "-q", second);
+  git(second, ...local, "update", "-q", "--init");
+  const copy = join(second, "sub");
+  assert.equal(refusal(rules("~/wt-whole"), "codex", copy)?.rule, "default");
+  assert.equal(
+    refusal(rules("~/wt-whole", "~/whole"), "codex", copy),
+    undefined,
+  );
+  // and so do those of a worktree made from that submodule
+  const third = join(dir, "wt-part");
+  git(copy, "worktree", "add", "-q", third);
+  assert.ok(refusal(deny({ paths: ["~/whole/sub"] }), "codex", third));
+  assert.equal(
+    refusal(rules("~/wt-whole", "~/wt-part"), "codex", third)?.rule,
+    "default",
+  );
+  // also after the submodule is gone, when git no longer names the superproject
+  rmSync(copy, { recursive: true });
+  assert.equal(refusal(rules("~/wt-part"), "codex", third)?.rule, "default");
+  assert.equal(
+    refusal(rules("~/wt-whole", "~/wt-part"), "codex", third),
+    undefined,
+  );
+});
+
+test("no path rule replaces the default when the main repository is unknown", () => {
+  const apart = create(
+    join(dir, "apart2"),
+    `--separate-git-dir=${join(dir, "store2")}`,
+  );
+  const linked = join(dir, "wt-apart2");
+  git(apart, "worktree", "add", "-q", linked);
+  const rules = {
+    open: { paths: ["~/wt-apart2", "~/store2"], allow: ["openai"] },
+    default: { deny: ["openai"] },
+  };
+  assert.equal(refusal(rules, "codex", linked)?.rule, "default");
+  // the working tree itself is known, wherever its git directory is
+  const own = { ...rules, open: { paths: ["~/apart2"], allow: ["openai"] } };
+  assert.equal(refusal(own, "codex", apart), undefined);
+});
+
+test("a link with .. after another link leads where the kernel says", () => {
+  const app = create(join(dir, "dots", "app"));
+  const target = create(join(dir, "dots", "hidden"));
+  mkdirSync(join(app, "hidden"));
+  symlinkSync(".", join(app, "b"));
+  symlinkSync("b/../hidden", join(app, "p"));
+  const found = findRepository(join(app, "p"));
+  assert.ok(found.paths.includes(target), found.paths.join());
+  assert.ok(
+    refusal(deny({ paths: ["~/dots/hidden"] }), "codex", join(app, "p")),
+  );
 });

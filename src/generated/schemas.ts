@@ -542,11 +542,15 @@ export interface ImplementContract {
   /**
    * Files and directories the agent may read; "." is the whole repository. Left out, it is the whole repository. Git-ignored paths are included only when named.
    *
+   * @maxItems 1000
+   *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
   read?: string[];
   /**
    * Paths hidden from the agent, also inside read and write paths.
+   *
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
@@ -567,12 +571,15 @@ export interface ImplementContract {
    * Files and directories the agent may change. A file that does not exist yet needs its directory here.
    *
    * @minItems 1
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
   write: string[];
   /**
    * Git-ignored paths the check may write, such as target/ or dist/. Never committed.
+   *
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
@@ -637,11 +644,15 @@ export interface LocateContract {
   /**
    * Files and directories the agent may read; "." is the whole repository. Left out, it is the whole repository. Git-ignored paths are included only when named.
    *
+   * @maxItems 1000
+   *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
   read?: string[];
   /**
    * Paths hidden from the agent, also inside read and write paths.
+   *
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
@@ -658,6 +669,7 @@ export interface LocateContract {
    * Files, directories or globs to search.
    *
    * @minItems 1
+   * @maxItems 1000
    *
    * Items: a path or glob relative to the workspace, without "..", "." or empty segments, and not inside .git
    */
@@ -831,7 +843,7 @@ export interface Observation {
 }
 export interface ChangedFile {
   /**
-   * a path relative to the workspace, without ".."
+   * a path relative to the workspace, without ".." or control characters
    */
   path: string;
   change: "added" | "modified" | "deleted";
@@ -857,7 +869,7 @@ export interface ReviewResult {
 }
 export interface ReviewFinding {
   /**
-   * a path relative to the workspace, without ".."
+   * a path relative to the workspace, without ".." or control characters
    */
   path?: string;
   line?: number;
@@ -897,7 +909,7 @@ export interface LocateResult {
  */
 export interface Location {
   /**
-   * a path relative to the workspace, without ".."
+   * a path relative to the workspace, without ".." or control characters
    */
   path: string;
   line_start: number;
