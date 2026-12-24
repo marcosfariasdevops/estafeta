@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
-import { relative } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import { configPaths, followLinks, loginPaths, stateDir } from "../paths.ts";
 import type { Repository } from "./privacy.ts";
 
-/** Whether `path` is `parent` or lies below it. */
+/** Whether `path` is `parent` or lies below it. Both are absolute and normalized. */
 export function inside(path: string, parent: string): boolean {
-  const way = relative(parent, path);
-  return way !== ".." && !way.startsWith("../");
+  return (
+    path === parent || path.startsWith(parent === "/" ? parent : `${parent}/`)
+  );
 }
 
 /** Whether one holds the other, through every symlink on the way to them. */
@@ -33,12 +33,15 @@ export function toolInWorkspace(
 }
 
 /**
- * Finds the places that no agent may reach, except those that are hidden from
- * it. Returns a function that says what a path includes of them, if anything.
+ * Finds the places that no agent may reach. Returns a function that says what a
+ * path includes of them, if anything. `isHidden` tells which places below the
+ * path the agent cannot see; one that the path itself lies in is never hidden.
  */
-export function protectedPlaces(
-  isHidden: (place: string) => boolean = () => false,
-): (path: string, use: "read" | "write") => string[] {
+export function protectedPlaces(): (
+  path: string,
+  use: "read" | "write",
+  isHidden?: (place: string) => boolean,
+) => string[] {
   const own = (name: string) => (found: string) =>
     `includes estafeta's own ${name} (${found})`;
   const groups = [
@@ -51,20 +54,16 @@ export function protectedPlaces(
       // most of these are not there, and a missing one has nothing to read
       optional: true,
     },
-  ].map((group) => ({
-    ...group,
-    places: group.places.filter((place) => !isHidden(place)),
-  }));
-  return (path, use) => {
+  ];
+  return (path, use, isHidden = () => false) => {
     const steps = followLinks(path);
     return groups.flatMap(({ places, message, optional }) => {
-      const found = places.filter((place) =>
-        steps.some(
-          (step) =>
-            inside(step, place) ||
-            (inside(place, step) &&
-              (!optional || use === "write" || existsSync(place))),
-        ),
+      const found = places.filter(
+        (place) =>
+          steps.some((step) => inside(step, place)) ||
+          (steps.some((step) => inside(place, step)) &&
+            (!optional || use === "write" || existsSync(place)) &&
+            !isHidden(place)),
       );
       return found.length ? [message(found.join(", "))] : [];
     });

@@ -6,6 +6,9 @@ import type { Config } from "../generated/schemas.ts";
 import { configFile, expandHome, followLinks } from "../paths.ts";
 import type { Problem } from "../validation.ts";
 
+// the other one resolves "link/.." as text, and the kernel does not
+const realpath = realpathSync.native;
+
 /** What privacy rules match on. */
 export interface Repository {
   /** Real paths: the workspace, the root of its worktree and the main repository. */
@@ -42,7 +45,7 @@ export function findRepository(
   workspace: string,
   { history = false }: { history?: boolean } = {},
 ): Repository {
-  const cwd = realpathSync(workspace);
+  const cwd = realpath(workspace);
   if (!statSync(cwd).isDirectory()) throw new Error("is not a directory");
   const paths = new Set([cwd]);
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
@@ -50,8 +53,7 @@ export function findRepository(
     [workspace, process.env.PWD ?? cwd]
       .flatMap(followLinks)
       .filter(
-        (path) =>
-          path !== cwd && existsSync(path) && realpathSync(path) === cwd,
+        (path) => path !== cwd && existsSync(path) && realpath(path) === cwd,
       ),
   );
   const root = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir");
@@ -70,7 +72,7 @@ export function findRepository(
   let place = cwd;
   const top = git(cwd, "rev-parse", "--show-toplevel");
   if (top.status === 0) {
-    const path = realpathSync(line(top.stdout));
+    const path = realpath(line(top.stdout));
     if (history) {
       paths.delete(cwd);
       place = path;
@@ -98,16 +100,24 @@ export function findRepository(
 function findMain(
   cwd: string,
 ): Pick<Repository, "paths" | "places" | "detached"> {
-  const ask = (...args: string[]) =>
-    line(must(git(cwd, "rev-parse", "--path-format=absolute", ...args)));
-  const gitDir = realpathSync(ask("--git-dir"));
-  const common = realpathSync(ask("--git-common-dir"));
+  const askIn = (from: string, ...args: string[]) =>
+    line(must(git(from, "rev-parse", "--path-format=absolute", ...args)));
+  const ask = (...args: string[]) => askIn(cwd, ...args);
+  const gitDir = realpath(ask("--git-dir"));
+  const common = realpath(ask("--git-common-dir"));
   const setting = (...args: string[]) =>
     ["config", "config.worktree"]
       .map((name) => join(common, name))
       .filter((file) => existsSync(file))
       .map((file) => line(git(cwd, "config", "--file", file, ...args).stdout))
       .findLast(Boolean);
+
+  const bare = () => setting("--type=bool", "--get", "core.bare") === "true";
+  // core.worktree can be out of date, or name any directory
+  const isMain = (path: string) => {
+    const { status, stdout } = git(path, "rev-parse", "--absolute-git-dir");
+    return status === 0 && realpath(line(stdout)) === common;
+  };
 
   const usual = common.endsWith("/.git");
   const paths = [usual ? dirname(common) : common];
@@ -117,27 +127,27 @@ function findMain(
   const worktree = setting("--get", "core.worktree");
   if (worktree) {
     const path = resolve(common, worktree);
-    files = [existsSync(path) ? realpathSync(path) : path];
+    files = [existsSync(path) ? realpath(path) : path];
     paths.push(...files);
   }
-  // a submodule in a linked worktree of its superproject has a place in the main one
-  const above = ask("--show-superproject-working-tree");
-  const parent = above ? findMain(above) : undefined;
   const places = linked ? [...files] : [];
-  if (parent) {
+  let detached = linked && !usual && !worktree && !bare();
+  // a submodule in a linked worktree of its superproject has a place in the main
+  // one, and so has a linked worktree made from that submodule
+  const main = linked && worktree ? files.filter(isMain) : [];
+  for (const from of [cwd, ...main]) {
+    const above = askIn(from, "--show-superproject-working-tree");
+    if (!above) continue;
+    const parent = findMain(above);
     const place = relative(
-      realpathSync(above),
-      realpathSync(ask("--show-toplevel")),
+      realpath(above),
+      realpath(askIn(from, "--show-toplevel")),
     );
     paths.push(...parent.paths.map((path) => join(path, place)));
     places.push(...parent.places.map((path) => join(path, place)));
+    detached ||= parent.detached;
   }
-  const bare = setting("--type=bool", "--get", "core.bare") === "true";
-  return {
-    paths,
-    places,
-    detached: parent?.detached || (linked && !usual && !worktree && !bare),
-  };
+  return { paths, places, detached };
 }
 
 /** The addresses for fetching and pushing, and others that the configuration names. */
@@ -286,7 +296,7 @@ function canonical(glob: string): string[] {
   const clean = full.length > 1 ? full.replace(/\/+$/, "") : full;
   const start = beforeGlob(clean);
   if (!existsSync(start)) return [clean];
-  return [clean, join(realpathSync(start), clean.slice(start.length))];
+  return [clean, join(realpath(start), clean.slice(start.length))];
 }
 
 /** The directories of a glob before its first wildcard. */

@@ -40,37 +40,44 @@ export function configPaths(): string[] {
 
 /**
  * This path and what it becomes each time that one more symlink in it, from the
- * left, is replaced by its target, up to the real path.
+ * left, is replaced by its target, up to the real path. As in the kernel, a
+ * `..` after a link is the directory above the target of the link.
  */
 export function followLinks(path: string): string[] {
-  const steps = new Set<string>();
+  const steps = new Set([resolve(path)]);
+  const parts = (text: string) => text.split("/").filter(Boolean);
+  let rest = parts(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
+  let at = "/";
   // Linux gives up after 40 links; a link to itself could go on forever
-  for (let next = resolve(path); !steps.has(next) && steps.size < 64; ) {
-    steps.add(next);
-    next = followFirst(next);
+  for (let links = 0; rest.length; ) {
+    const [part = "", ...others] = rest;
+    rest = others;
+    const next = join(at, part);
+    const target = part === ".." ? undefined : readLink(next);
+    if (target === undefined) at = next;
+    else {
+      if (++links > 40) break;
+      if (isAbsolute(target)) at = "/";
+      rest = [...parts(target), ...rest];
+    }
+    // a path with a .. that is still to come could be read in two ways
+    if ((target !== undefined || part === "..") && !rest.includes(".."))
+      steps.add(join(at, ...rest));
   }
   try {
-    steps.add(realpathSync(path));
+    steps.add(realpathSync.native(path));
   } catch {
     // it does not exist
   }
   return [...steps];
 }
 
-function followFirst(path: string): string {
-  const parts = path.split("/").filter(Boolean);
-  let at = "/";
-  for (const [i, part] of parts.entries()) {
-    at = join(at, part);
-    let target: string;
-    try {
-      target = readlinkSync(at);
-    } catch {
-      continue; // not a link, or it does not exist
-    }
-    return resolve(dirname(at), target, ...parts.slice(i + 1));
+function readLink(path: string): string | undefined {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return undefined; // not a link, or it does not exist
   }
-  return path;
 }
 
 /**
@@ -99,7 +106,15 @@ export function loginPaths(): string[] {
     ...below(homes.claude, ".credentials.json"),
     ...of("DSH_HOME", ".dsh"),
     ...below(homes.data, "opencode", "opencode/auth.json", "keyrings"),
-    ...below(homes.config, "opencode", "gh", "gcloud", "git/credentials"),
+    ...below(
+      homes.config,
+      "opencode",
+      "gh",
+      "gcloud",
+      "git/credentials",
+      "containers",
+      "rclone",
+    ),
     ...below(
       [home],
       ".claude.json",
@@ -116,7 +131,9 @@ export function loginPaths(): string[] {
       ".npmrc",
       ".pypirc",
       ".git-credentials",
+      ".cargo/credentials",
       ".cargo/credentials.toml",
+      ".vault-token",
     ),
   ];
   const all = [...new Set(paths.flatMap(followLinks))];

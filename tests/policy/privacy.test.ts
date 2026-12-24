@@ -549,6 +549,14 @@ test("a rule for a submodule replaces the default without its git directory", ()
     refusal(rules("~/wt-whole", "~/whole"), "codex", copy),
     undefined,
   );
+  // and so do those of a worktree made from that submodule
+  const third = join(dir, "wt-part");
+  git(copy, "worktree", "add", "-q", third);
+  assert.ok(refusal(deny({ paths: ["~/whole/sub"] }), "codex", third));
+  assert.equal(
+    refusal(rules("~/wt-whole", "~/wt-part"), "codex", third)?.rule,
+    "default",
+  );
 });
 
 test("no path rule replaces the default when the main repository is unknown", () => {
@@ -566,4 +574,17 @@ test("no path rule replaces the default when the main repository is unknown", ()
   // the working tree itself is known, wherever its git directory is
   const own = { ...rules, open: { paths: ["~/apart2"], allow: ["openai"] } };
   assert.equal(refusal(own, "codex", apart), undefined);
+});
+
+test("a link with .. after another link leads where the kernel says", () => {
+  const app = create(join(dir, "dots", "app"));
+  const target = create(join(dir, "dots", "hidden"));
+  mkdirSync(join(app, "hidden"));
+  symlinkSync(".", join(app, "b"));
+  symlinkSync("b/../hidden", join(app, "p"));
+  const found = findRepository(join(app, "p"));
+  assert.ok(found.paths.includes(target), found.paths.join());
+  assert.ok(
+    refusal(deny({ paths: ["~/dots/hidden"] }), "codex", join(app, "p")),
+  );
 });
