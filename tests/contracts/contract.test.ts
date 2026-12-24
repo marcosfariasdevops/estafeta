@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -734,6 +735,44 @@ test("a link that cannot be followed to its end is refused", () => {
         /^read: .*cannot be followed to its end/.test(text),
       ),
     );
+  });
+});
+
+const isRoot = process.getuid?.() === 0;
+test("a link in a directory that cannot be read is refused", {
+  skip: isRoot && "root can read every directory",
+}, () => {
+  withHome((_, home) => {
+    const locked = join(home, "repo", "locked");
+    mkdirSync(join(home, ".ssh"));
+    mkdirSync(locked, { recursive: true });
+    symlinkSync("../../.ssh", join(locked, "k"));
+    chmodSync(locked, 0);
+    try {
+      const contract = { ...implement, cwd: join(home, "repo") };
+      for (const key of ["read", "write"])
+        assert.ok(
+          problems({ ...contract, read: ["src"], [key]: ["locked/k"] }).some(
+            (text) => /^\w+\[0\]: .*cannot be followed/.test(text),
+          ),
+          key,
+        );
+    } finally {
+      chmodSync(locked, 0o700);
+    }
+  });
+});
+
+test("a login directory that leads to an unknown place refuses every path", () => {
+  withHome((_, home) => {
+    const odd = Buffer.concat([
+      Buffer.from(join(home, "keys/")),
+      Buffer.from([0xff]),
+    ]);
+    mkdirSync(join(home, "keys"));
+    mkdirSync(odd);
+    symlinkSync(odd, join(home, ".ssh"));
+    refused({ ...locate, cwd: join(home, "keys") }, "read", /logins or keys/);
   });
 });
 

@@ -87,7 +87,7 @@ A login that is only a key, as that of OpenCode, has no such protection. A login
 - It follows symlinks, and the variables that move a harness's directory, such as `CODEX_HOME`.
 - `deny` lifts the refusal for a path that contains such a place, because a denied path is not in the jail. It does not lift it for a path inside the place, or for one that reaches it through a link: the mask is on the denied path only. A `write` path is refused even when the directory does not exist yet: an agent could create `~/.ssh/authorized_keys`.
 - A repository inside such a directory, for example one with the skills in `~/.claude`, cannot be a workspace. Work in a clone elsewhere. The same holds for a tool that keeps its worktrees there, for example below `CODEX_HOME`: an orchestrator that runs in such a worktree cannot use it as the workspace of a contract.
-- The list is not complete: a secret in any other place is not recognized. So the MCP server (#16) also accepts only workspaces below roots that the user configured.
+- The list is not complete: a secret in any other place is not recognized, nor is a listed one under a second path, such as a home directory that is also mounted elsewhere. So the MCP server (#16) also accepts only workspaces below roots that the user configured.
 
 ### Provider names
 
