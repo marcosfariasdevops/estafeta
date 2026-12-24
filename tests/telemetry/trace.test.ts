@@ -727,3 +727,89 @@ test("what follows the stop of a turn is not in the session", () => {
   assert.equal(seconds.tool, 2);
   assert.equal(seconds.wall, 33);
 });
+
+test("the pause after each turn is not in the session", () => {
+  const { recorder, turn, round, session } = inTurn();
+  wait(4);
+  turn.stop();
+  wait(4);
+  turn.end();
+  const second = round.turn(session);
+  wait(5);
+  second.stop();
+  wait(4);
+  second.end();
+  // it also covers a turn that started before the pause was over
+  const third = round.turn(session, undefined, {
+    monotonic: BigInt(Math.round((now - 1) * 1e9)),
+  });
+  wait(5);
+  third.end();
+  const summary = recorder.finish({ status: "succeeded" });
+  const opened = times(recorder).session_open?.[0] ?? 0;
+  const first = readTrace(recorder.file).find(
+    (record) => record.type === "span" && record.name === "turn",
+  );
+  assert.ok(first?.type === "span");
+  const before = first.start_ns / 1e9 - opened;
+  assert.equal(summary.seconds.session?.toFixed(6), (before + 15).toFixed(6));
+  assert.deepEqual(summarize(readTrace(recorder.file)), summary);
+});
+
+test("a span does not stop before a part that is still open", () => {
+  const { recorder, turn, round } = inTurn();
+  const zero = now;
+  const at = (seconds: number) => ({
+    monotonic: BigInt(Math.round((zero + seconds) * 1e9)),
+  });
+  wait(10);
+  const call = turn.child("model_call", {}, at(3));
+  call.stop(at(8.5));
+  const tool = turn.tool("tool_call", "read", at(9));
+  turn.stop(at(8));
+  tool.end();
+  call.end();
+  // the round has stopped, and nothing in it can be later
+  round.stop(at(9.5));
+  const next = turn.tool("permission_request", "read");
+  wait(5);
+  next.end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const spans = readTrace(recorder.file).filter(({ type }) => type === "span");
+  const found = times(recorder);
+  assert.deepEqual(found.turn?.[1], found.tool_call?.[1]);
+  for (const span of spans)
+    for (const parent of spans)
+      if (
+        span.type === "span" &&
+        parent.type === "span" &&
+        span.parent_id === parent.id
+      )
+        assert.ok(
+          parent.start_ns <= span.start_ns && span.end_ns <= parent.end_ns,
+          `${span.name} in ${parent.name}`,
+        );
+});
+
+test("a part cannot outlast a stopped span above its parent", () => {
+  const { recorder, turn, round } = inTurn();
+  wait(4);
+  round.stop();
+  const tool = turn.tool("tool_call", "read");
+  wait(5);
+  tool.end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const found = times(recorder);
+  assert.equal(found.turn?.[1], found.round?.[1]);
+  assert.equal(found.tool_call?.[1], found.round?.[1]);
+});
+
+test("the name of a tokenizer is cleaned once", () => {
+  const { recorder, turn } = inTurn({ secrets: ["e"] });
+  turn.usage({ input: { value: 1, source: "estimated" } }, "characters");
+  turn.end();
+  const { context } = recorder.finish({ status: "succeeded" });
+  assert.equal(context["estafeta.version.tokenizer"], "charactredactedrs");
+});

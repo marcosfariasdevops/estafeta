@@ -188,7 +188,8 @@ export class Recorder {
       ),
     );
     if (tokenizers.size)
-      this.run.describe({
+      // it was cleaned when it was recorded
+      this.run.addContext({
         "estafeta.version.tokenizer": [...tokenizers].join(", ").slice(0, 200),
       });
     this.run.close(
@@ -358,11 +359,26 @@ export class Span {
   #within({ ns, wall }: Moment, from?: Moment): Moment {
     const parent = this.#parent;
     const to =
-      (parent ? parent.#stopped : undefined) ?? this.#recorder.moment();
+      (parent ? parent.#limit() : undefined) ?? this.#recorder.moment();
     return {
       ns: Math.max(Math.min(ns, to.ns), from?.ns ?? 0),
       wall: Math.max(Math.min(wall, to.wall), from?.wall ?? 0),
     };
+  }
+
+  /** When this span, or one above it, stopped. Nothing in it is later. */
+  #limit(): Moment | undefined {
+    const parent = this.#parent;
+    return this.#stopped ?? (parent ? parent.#limit() : undefined);
+  }
+
+  /** The last moment that something in this span has so far. */
+  #reached(): Moment {
+    const open = [...this.#open].map((span) => span.#reached());
+    return [this.#stopped, this.#latest, ...open].reduce<Moment>(
+      later,
+      this.#start,
+    );
   }
 
   /**
@@ -380,11 +396,6 @@ export class Span {
       attributes["estafeta.tool.kind"] === undefined
     )
       throw new Error(`a ${name} needs its kind; use tool()`);
-    if (
-      name !== "model_call" &&
-      attributes["estafeta.usage.several_requests"] !== undefined
-    )
-      throw new Error("only a model call can stand for several requests");
     const span = new Span(this.#recorder, name, this, start);
     span.set(attributes);
     this.#open.add(span);
@@ -411,12 +422,15 @@ export class Span {
 
   /**
    * The prices of this model call, where its turn used more than one model.
-   * They come from the same table as those of the turn.
+   * They come from the same table as those of the turn, which needs its own.
    */
   price(pricing: Pricing): void {
     this.#mustBeOpen();
     if (this.name !== "model_call")
       throw new Error("only a model call has a price of its own; use turn()");
+    const turn = this.#parent;
+    if (!(turn ? turn.#pricing : undefined))
+      throw new Error("a price of a model call needs the pricing of its turn");
     this.#pricing = pricing;
   }
 
@@ -446,16 +460,25 @@ export class Span {
 
   #replace(attributes: SpanAttributes): void {
     this.#mustBeOpen();
+    if (
+      this.name !== "model_call" &&
+      attributes["estafeta.usage.several_requests"] !== undefined
+    )
+      throw new Error("only a model call can stand for several requests");
     must("trace#/$defs/attributes", attributes);
     this.#attributes = attributes;
   }
 
   /** What differs from the run in this part, such as the profile of a review. */
   describe(context: Partial<RunContext>): void {
+    this.addContext(this.#recorder.cleanContext(context));
+  }
+
+  /** @internal The same for a context without secrets: a second time would clean the word itself. */
+  addContext(context: Partial<RunContext>): void {
     this.#mustBeOpen();
-    const clean = this.#recorder.cleanContext(context);
-    must("common#/$defs/runContext", clean);
-    this.#context = { ...this.#context, ...clean };
+    must("common#/$defs/runContext", context);
+    this.#context = { ...this.#context, ...context };
   }
 
   /** The model that the adapter says it used. Anything but a model id is left out. */
@@ -549,13 +572,13 @@ export class Span {
   /**
    * The work of this span was over now, or at the given time. What follows
    * until `end`, such as an estimate, does not count as its time. The first
-   * call decides, and a part that has ended later moves it.
+   * call decides. It is not before anything that a part of this span has.
    */
   stop(time?: Time): void {
     this.#mustBeOpen();
     this.#stopped ??= this.#within(
       this.#recorder.moment(time),
-      later(this.#start, this.#latest),
+      this.#reached(),
     );
   }
 
@@ -585,6 +608,7 @@ export class Span {
       check(code, cleanCode, { trusted: true }).length
     )
       cleanCode = "redacted";
+    const paused = this.#stopped !== undefined;
     this.stop();
     this.closeChildren();
     const end = this.#stopped as Moment;
@@ -597,6 +621,8 @@ export class Span {
       });
     }
     if (this.name === "turn") {
+      const after = (this.#recorder.now() - end.ns) / 1e9;
+      if (paused && after > 0) this.set({ "estafeta.time.after_stop": after });
       this.#measureTurn(status);
       this.#priceTurn(status === "ok");
     }
@@ -668,6 +694,12 @@ export class Span {
         "estafeta.output_tokens_per_second.lower_bound": true,
       }),
     });
+  }
+
+  #hasTokens(): boolean {
+    return Object.values(metrics).some(
+      (name) => this.#attributes[`gen_ai.usage.${name}`] !== undefined,
+    );
   }
 
   /** A harness that stopped early can miss tokens, or send zeros. */
@@ -755,15 +787,21 @@ export class Span {
     const calls = this.#ended.filter(({ name }) => name === "model_call");
     const spans = [...this.#calls.values()];
     const ownPrices = spans.some((call) => call.#pricing);
-    const models = new Set(
-      spans.map(
-        (call) =>
-          call.#context?.["gen_ai.response.model"] ??
-          call.#context?.["gen_ai.request.model"],
-      ),
-    );
-    if (models.size > 1 && !spans.every((call) => call.#pricing))
-      return undefined;
+    const answered = this.#context?.["gen_ai.response.model"];
+    const models = new Set(answered === undefined ? [] : [answered]);
+    let unnamed = false;
+    for (const call of spans) {
+      const model =
+        call.#context?.["gen_ai.response.model"] ??
+        call.#context?.["gen_ai.request.model"];
+      if (model !== undefined) models.add(model);
+      // one that ended before it had a name or a token says nothing
+      else if (call.#hasTokens()) unnamed = true;
+    }
+    // without the name of the turn, nobody knows that it is the same model
+    const several =
+      models.size > 1 || (unnamed && models.size > 0 && answered === undefined);
+    if (several && !spans.every((call) => call.#pricing)) return undefined;
 
     const turn = { id: this.id, attributes: this.#attributes };
     const now = {
@@ -791,25 +829,26 @@ export class Span {
           ),
         },
       ];
-    // the turn knows of tokens that no call has
+    // the turn knows of tokens that no call with a price has
     const missing = both.some(
       (metric) =>
+        usageSpans([turn], () => calls, metric)[0] === turn &&
         (totalTokens([turn], metric).value ?? 0) >
-        (totalTokens(calls, metric).value ?? 0),
+          (totalTokens(calls, metric).value ?? 0),
     );
     return calls.map((call) => {
       const span = this.#calls.get(call.id);
       const own = (span ? span.#pricing : undefined) ?? pricing;
-      const several = call.attributes["estafeta.usage.several_requests"];
+      const total = call.attributes["estafeta.usage.several_requests"];
       const amount = cost(
         own,
         countsOf([call], () => []),
         {
           // nobody knows when in the turn several requests ran
-          ...(span && !several
+          ...(span && !total
             ? { start: span.#start.wall, end: (span.#end ?? span.#start).wall }
             : now),
-          oneRequest: !several,
+          oneRequest: !total,
         },
       );
       return {

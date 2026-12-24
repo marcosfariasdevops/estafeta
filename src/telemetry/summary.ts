@@ -136,20 +136,36 @@ export const traceName = (run: string) => `${run}.jsonl`;
 export const seconds = (span: Pick<TraceSpan, "start_ns" | "end_ns">) =>
   (span.end_ns - span.start_ns) / second;
 
-/** From opening each session to the end of its last turn, added over the sessions. */
+/**
+ * From opening each session to the end of its last turn, added over the
+ * sessions. What estafeta did after a turn, before the next one, is left out.
+ */
 export function sessionSeconds(spans: TraceSpan[]): number {
   return spans
     .filter(({ name }) => name === "session_open")
     .reduce((sum, { id, start_ns, end_ns }) => {
-      const ends = spans
-        .filter(({ attributes }) => attributes["estafeta.session"] === id)
-        .map((turn) => turn.end_ns);
-      return sum + (Math.max(end_ns, ...ends) - start_ns) / second;
+      const turns = spans.filter(
+        ({ attributes }) => attributes["estafeta.session"] === id,
+      );
+      const last = Math.max(end_ns, ...turns.map((turn) => turn.end_ns));
+      const busy = [{ start_ns, end_ns }, ...turns];
+      const pauses = turns.map((turn) => {
+        const pause = turn.attributes["estafeta.time.after_stop"] ?? 0;
+        return {
+          start_ns: turn.end_ns,
+          end_ns: Math.min(last, turn.end_ns + pause * second),
+        };
+      });
+      // a turn that started during a pause counts whole
+      const paused = unionSeconds([...busy, ...pauses]) - unionSeconds(busy);
+      return sum + (last - start_ns) / second - paused;
     }, 0);
 }
 
 /** How long at least one of the spans was open. */
-export function unionSeconds(spans: TraceSpan[]): number {
+export function unionSeconds(
+  spans: Pick<TraceSpan, "start_ns" | "end_ns">[],
+): number {
   let covered = 0;
   let until = 0;
   for (const span of spans.toSorted((a, b) => a.start_ns - b.start_ns)) {

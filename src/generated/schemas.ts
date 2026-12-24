@@ -1404,6 +1404,10 @@ export interface SpanAttributes {
    */
   "estafeta.session"?: string;
   "estafeta.time.session"?: number;
+  /**
+   * On a turn: the seconds from the end of its work until it was closed, such as an estimate. They are not in the session.
+   */
+  "estafeta.time.after_stop"?: number;
   "estafeta.time.to_first_token"?: number;
   "estafeta.time.model"?: number;
   "estafeta.time.tool"?: number;

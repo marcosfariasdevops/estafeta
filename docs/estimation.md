@@ -16,7 +16,7 @@ When a harness does not report the tokens of a turn, `estimateUsage` counts the 
 - When the model calls of a turn reported a count, it is used. If only some did, the estimate is at least their sum. Such a count shows only the source `estimated`, also when its number is the reported sum; each call in the trace keeps its own source.
 - The estimated output is a lower bound when the reasoning is neither reported nor visible. That includes a turn that sent no thought: nobody knows whether there was none.
 - A cost from a lower bound is one too. A cost from any other estimate has no mark, so look at the sources of the tokens ([pricing.md](pricing.md)).
-- The time of the estimate is not in the turn: `estimateUsage` stops the clock of its span. A long text is counted in pieces, and timers and events run between them.
+- The time of the estimate is not in the turn: `estimateUsage` stops the clock of its span, and the session leaves that time out too. An estimate of a model call stops only the clock of that call, because its turn can go on; stop the turn first when it is over. A long text is counted in pieces, and timers and events run between them.
 - At most 400,000 characters of each count are read, because the text comes from the jail. A longer text gives a lower bound.
 
 "Lower bound" describes what is hidden. The count of the visible text has an error in both directions, up to the percentages of the spike.

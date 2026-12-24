@@ -334,6 +334,11 @@
           "type": "number",
           "minimum": 0
         },
+        "estafeta.time.after_stop": {
+          "description": "On a turn: the seconds from the end of its work until it was closed, such as an estimate. They are not in the session.",
+          "type": "number",
+          "minimum": 0
+        },
         "estafeta.time.to_first_token": {
           "type": "number",
           "minimum": 0

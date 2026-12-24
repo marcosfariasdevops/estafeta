@@ -552,11 +552,26 @@ const exact = (input: number, output: number) => ({
 });
 function twoModels(
   prices: (Pricing | undefined)[],
-  { own = metered, turnUsage }: { own?: Pricing; turnUsage?: object } = {},
+  {
+    own = metered,
+    turnUsage,
+    turnModel,
+    estimator,
+    unnamed,
+  }: {
+    own?: Pricing;
+    turnUsage?: object;
+    turnModel?: string;
+    estimator?: string;
+    unnamed?: boolean;
+  } = {},
 ) {
   const recorder = start();
   const session = recorder.run.child("session_open");
   const turn = recorder.run.child("round").turn(session, own);
+  if (turnModel) turn.answeredBy(turnModel);
+  // cancelled before anything of it was known
+  if (unnamed) turn.child("model_call").end("cancelled");
   for (const [i, pricing] of prices.entries()) {
     const call = turn.child("model_call");
     call.answeredBy(["sonnet", "haiku"][i]);
@@ -564,7 +579,7 @@ function twoModels(
     call.usage(exact(1000, 100));
     call.end();
   }
-  if (turnUsage) turn.usage(turnUsage);
+  if (turnUsage) turn.usage(turnUsage, estimator);
   turn.end();
   return recorder.finish({ status: "succeeded" }).cost;
 }
@@ -591,6 +606,38 @@ test("the total of a turn does not hide the prices of its calls", () => {
   assert.equal(
     twoModels([undefined, undefined], { turnUsage: exact(2000, 200) })?.metered,
     null,
+  );
+});
+
+test("the model that the turn names counts as well", () => {
+  const side = (options: object) =>
+    twoModels([undefined], { turnModel: "opus", ...options })?.metered;
+  assert.equal(side({}), null);
+  assert.equal(side({ turnUsage: exact(1_000_000, 0) }), null);
+  assert.deepEqual(side({ turnModel: "sonnet" }), { value: 0.00032 });
+  assert.deepEqual(twoModels([small], { turnModel: "opus" })?.metered, {
+    value: 0.00015,
+  });
+});
+
+test("a weaker count of the turn does not mark an exact cost", () => {
+  const estimate = {
+    input: { value: 9000, source: "estimated" },
+    output: { value: 900, source: "estimated" },
+  };
+  for (const price of [undefined, metered])
+    assert.deepEqual(
+      twoModels([price], { turnUsage: estimate, estimator: "characters" })
+        ?.metered,
+      { value: 0.00032 },
+    );
+});
+
+test("a call that ended without a name or a token is no other model", () => {
+  assert.deepEqual(
+    twoModels([undefined], { unnamed: true, turnUsage: exact(1000, 100) })
+      ?.metered,
+    { value: 0.00032 },
   );
 });
 
@@ -647,6 +694,17 @@ test("several requests can have run at any time of the turn", () => {
 test("only a model call has a price of its own", () => {
   const recorder = start();
   assert.throws(() => recorder.run.price(metered), /only a model call/);
+  const session = recorder.run.child("session_open");
+  const turn = recorder.run.child("round").turn(session);
+  // without a price for the turn, this one would be ignored
+  assert.throws(
+    () => turn.child("model_call").price(metered),
+    /pricing of its turn/,
+  );
+  assert.throws(
+    () => turn.set({ "estafeta.usage.several_requests": true }),
+    /only a model call/,
+  );
   assert.throws(
     () =>
       recorder.run.child("round", { "estafeta.usage.several_requests": true }),
