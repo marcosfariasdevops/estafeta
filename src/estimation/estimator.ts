@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setImmediate } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 import { parse } from "smol-toml";
 import type { EstimatorMap, TokenizerName } from "../generated/schemas.ts";
@@ -9,6 +10,8 @@ export interface Estimator {
   /** Its tokenizer with its version and factor, for the trace. */
   name: string;
   count(text: string): number;
+  /** The same, but timers and events can run between the pieces of a long text. */
+  countInSteps(text: string): Promise<number>;
 }
 
 interface Tokenizer {
@@ -82,12 +85,21 @@ export async function estimatorFor(model: string): Promise<Estimator> {
     loading.catch(() => loaded.delete(tokenizer));
   }
   const { version, count } = await loading;
+  const total = (tokens: number) => Math.round(tokens * factor);
   return {
     name: `${tokenizer} (${version})${factor === 1 ? "" : ` × ${factor}`}`,
     count: (text) => {
       let tokens = 0;
       for (const piece of pieces(text)) tokens += count(piece);
-      return Math.round(tokens * factor);
+      return total(tokens);
+    },
+    countInSteps: async (text) => {
+      let tokens = 0;
+      for (const piece of pieces(text)) {
+        await setImmediate();
+        tokens += count(piece);
+      }
+      return total(tokens);
     },
   };
 }

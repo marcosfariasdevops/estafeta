@@ -1416,10 +1416,18 @@ export interface SpanAttributes {
    */
   "estafeta.usage.estimator"?: string;
   /**
+   * On a model call: its counts add up several requests to one model, and nobody knows when each ran.
+   */
+  "estafeta.usage.several_requests"?: true;
+  /**
    * On a turn: the id of the session_open span of its session.
    */
   "estafeta.session"?: string;
   "estafeta.time.session"?: number;
+  /**
+   * On a turn: the seconds from the end of its work until it was closed, such as an estimate. They are not in the session.
+   */
+  "estafeta.time.after_stop"?: number;
   "estafeta.time.to_first_token"?: number;
   "estafeta.time.model"?: number;
   "estafeta.time.tool"?: number;

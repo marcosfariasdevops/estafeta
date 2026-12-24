@@ -322,11 +322,20 @@
           "description": "Name and version of the estimator behind the estimated numbers.",
           "$ref": "common.schema.json#/$defs/label"
         },
+        "estafeta.usage.several_requests": {
+          "description": "On a model call: its counts add up several requests to one model, and nobody knows when each ran.",
+          "const": true
+        },
         "estafeta.session": {
           "description": "On a turn: the id of the session_open span of its session.",
           "$ref": "#/$defs/spanId"
         },
         "estafeta.time.session": {
+          "type": "number",
+          "minimum": 0
+        },
+        "estafeta.time.after_stop": {
+          "description": "On a turn: the seconds from the end of its work until it was closed, such as an estimate. They are not in the session.",
           "type": "number",
           "minimum": 0
         },

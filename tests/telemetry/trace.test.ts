@@ -558,3 +558,283 @@ test("nothing is written after the run has finished", () => {
   assert.throws(() => recorder.jailExit(jail, 1), /has finished/);
   assert.equal(readTrace(other.file).length, 1);
 });
+
+test("secrets that overlap leave no part of either", () => {
+  for (const secrets of [
+    ["abcd-1234", "1234-wxyz"],
+    ["1234-wxyz", "abcd-1234", "34-"],
+  ]) {
+    const { recorder } = inTurn({
+      secrets,
+      brief: "key abcd-1234-wxyz, abcd-1234abcd-1234 and 1234-wxyz",
+    });
+    recorder.finish({ status: "succeeded" });
+    const text = readFileSync(recorder.file, "utf8");
+    assert.match(text, /"key redacted, redactedredacted and redacted"/);
+  }
+  // one that overlaps itself
+  const { recorder } = inTurn({ secrets: ["xyx"], brief: "a xyxyx b" });
+  recorder.finish({ status: "succeeded" });
+  assert.match(readFileSync(recorder.file, "utf8"), /"a redacted b"/);
+});
+
+test("a nested value as the model that answered is ignored", () => {
+  let deep: unknown = "m";
+  for (let i = 0; i < 100_000; i++) deep = [deep];
+  const { recorder, turn } = inTurn();
+  turn.answeredBy(deep);
+  turn.answeredBy(undefined);
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  assert.doesNotMatch(readFileSync(recorder.file, "utf8"), /response\.model/);
+});
+
+test("a short secret in a valid name does not refuse the run", () => {
+  const id = `${"a1".repeat(31)}zz`;
+  const skill = {
+    name: id,
+    sha256: "0".repeat(64),
+    mode: "active" as const,
+    delivery: "native" as const,
+  };
+  const recorder = start({
+    secrets: ["a1"],
+    context: {
+      ...context,
+      "estafeta.contract.id": id,
+      "estafeta.skills": [skill],
+    },
+  });
+  recorder.run.describe({ "estafeta.profile": id });
+  const { context: found } = recorder.finish({ status: "succeeded" });
+  assert.equal(found["estafeta.contract.id"], "redacted");
+  assert.equal(found["estafeta.profile"], "redacted");
+  assert.deepEqual(found["estafeta.skills"], [{ ...skill, name: "redacted" }]);
+  // a name that is not valid by itself is still refused
+  refused(
+    () =>
+      start({
+        secrets: ["a1"],
+        context: { ...context, "estafeta.contract.id": `${id}a1` },
+      }),
+    /contract\.id/,
+  );
+});
+
+test("a permission request without an answer is cleaned once", () => {
+  const { recorder, turn } = inTurn({ secrets: ["e"] });
+  const asked = turn.tool("permission_request", "edit");
+  asked.set({ "estafeta.usage.estimator": "x e" });
+  asked.end();
+  recorder.finish({ status: "succeeded" });
+  assert.match(readFileSync(recorder.file, "utf8"), /estimator":"x redacted"/);
+});
+
+test("the error for an invalid error code names it", () => {
+  const { turn } = inTurn();
+  refused(() => turn.end("error", "Not a code"), /^error code: must be a/);
+});
+
+/** The spans of a trace by name, with their start and end in seconds. */
+const times = (recorder: Recorder) =>
+  Object.fromEntries(
+    readTrace(recorder.file).flatMap((record) =>
+      record.type === "span"
+        ? [[record.name, [record.start_ns / 1e9, record.end_ns / 1e9]]]
+        : [],
+    ),
+  );
+
+test("a span can have the time that the driver or a log gave it", () => {
+  const origin = Date.parse("2026-12-21T12:00Z");
+  const zero = now;
+  const recorder = start({ wallClock: () => origin + (now - zero) * 1000 });
+  const session = recorder.run.child("session_open");
+  session.end();
+  const round = recorder.run.child("round");
+  wait(10);
+  const monotonic = (seconds: number) => ({
+    monotonic: BigInt(Math.round((zero + seconds) * 1e9)),
+  });
+  const turn = round.turn(session, undefined, monotonic(1));
+  // the log of a harness has only the wall clock
+  const call = turn.child("model_call", {}, { wall: origin + 2000 });
+  call.stop({ wall: origin + 5000 });
+  call.end();
+  const tool = turn.tool("tool_call", "read", monotonic(5));
+  tool.stop(monotonic(6));
+  tool.end();
+  turn.stop(monotonic(8));
+  turn.end();
+  const { seconds } = recorder.finish({ status: "succeeded" });
+  const found = times(recorder);
+  assert.deepEqual(found.turn, [1, 8]);
+  assert.deepEqual(found.model_call, [2, 5]);
+  assert.deepEqual(found.tool_call, [5, 6]);
+  assert.equal(seconds.session, 8);
+  assert.equal(seconds.model, 3);
+  const text = readFileSync(recorder.file, "utf8");
+  assert.match(text, /started_at":"2026-12-21T12:00:02.000Z"/);
+  assert.match(text, /ended_at":"2026-12-21T12:00:05.000Z"/);
+  assert.match(text, /started_at":"2026-12-21T12:00:01.000Z"/);
+});
+
+test("a time from the jail cannot leave the parent span", () => {
+  const { recorder, turn } = inTurn();
+  const begin = now;
+  wait(4);
+  const early = turn.child("model_call", {}, { monotonic: -(10n ** 30n) });
+  early.stop({ monotonic: 10n ** 30n });
+  early.end();
+  const { model_call } = times(recorder);
+  assert.equal(
+    ((model_call?.[1] ?? 0) - (model_call?.[0] ?? 0)).toFixed(6),
+    "4.000000",
+  );
+  for (const wall of [Number.NaN, 1e300, -1e300, Number.POSITIVE_INFINITY]) {
+    const call = turn.child("model_call", {}, { wall });
+    call.stop({ wall });
+    call.end();
+  }
+  // a turn does not end before a call that has ended
+  turn.stop({ monotonic: BigInt(Math.round(begin * 1e9)) });
+  wait(3);
+  const late = turn.tool("tool_call", "read");
+  wait(1);
+  late.end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const found = times(recorder);
+  assert.equal(
+    ((found.turn?.[1] ?? 0) - (found.turn?.[0] ?? 0)).toFixed(6),
+    "4.000000",
+  );
+  // what comes after the turn stopped has no time
+  assert.equal(found.tool_call?.[0], found.tool_call?.[1]);
+  assert.equal(found.tool_call?.[1], found.turn?.[1]);
+});
+
+test("what follows the stop of a turn is not in the session", () => {
+  const { recorder, turn } = inTurn();
+  turn.tool("tool_call", "read");
+  wait(2);
+  turn.stop();
+  turn.stop();
+  wait(30);
+  turn.end();
+  const { seconds } = recorder.finish({ status: "succeeded" });
+  assert.equal(seconds.session, 3);
+  assert.equal(seconds.tool, 2);
+  assert.equal(seconds.wall, 33);
+});
+
+test("the pause after each turn is not in the session", () => {
+  const { recorder, turn, round, session } = inTurn();
+  wait(4);
+  turn.stop();
+  wait(4);
+  turn.end();
+  const second = round.turn(session);
+  wait(5);
+  second.stop();
+  wait(4);
+  second.end();
+  // it also covers a turn that started before the pause was over
+  const third = round.turn(session, undefined, {
+    monotonic: BigInt(Math.round((now - 1) * 1e9)),
+  });
+  wait(5);
+  third.end();
+  const summary = recorder.finish({ status: "succeeded" });
+  const opened = times(recorder).session_open?.[0] ?? 0;
+  const first = readTrace(recorder.file).find(
+    (record) => record.type === "span" && record.name === "turn",
+  );
+  assert.ok(first?.type === "span");
+  const before = first.start_ns / 1e9 - opened;
+  assert.equal(summary.seconds.session?.toFixed(6), (before + 15).toFixed(6));
+  assert.deepEqual(summarize(readTrace(recorder.file)), summary);
+});
+
+test("a span does not stop before a part that is still open", () => {
+  const { recorder, turn, round } = inTurn();
+  const zero = now;
+  const at = (seconds: number) => ({
+    monotonic: BigInt(Math.round((zero + seconds) * 1e9)),
+  });
+  wait(10);
+  const call = turn.child("model_call", {}, at(3));
+  call.stop(at(8.5));
+  const tool = turn.tool("tool_call", "read", at(9));
+  turn.stop(at(8));
+  tool.end();
+  call.end();
+  // the round has stopped, and nothing in it can be later
+  round.stop(at(9.5));
+  const next = turn.tool("permission_request", "read");
+  wait(5);
+  next.end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const spans = readTrace(recorder.file).filter(({ type }) => type === "span");
+  const found = times(recorder);
+  assert.deepEqual(found.turn?.[1], found.tool_call?.[1]);
+  for (const span of spans)
+    for (const parent of spans)
+      if (
+        span.type === "span" &&
+        parent.type === "span" &&
+        span.parent_id === parent.id
+      )
+        assert.ok(
+          parent.start_ns <= span.start_ns && span.end_ns <= parent.end_ns,
+          `${span.name} in ${parent.name}`,
+        );
+});
+
+test("a part cannot outlast a stopped span above its parent", () => {
+  const { recorder, turn, round } = inTurn();
+  wait(4);
+  round.stop();
+  const tool = turn.tool("tool_call", "read");
+  wait(5);
+  tool.end();
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+  const found = times(recorder);
+  assert.equal(found.turn?.[1], found.round?.[1]);
+  assert.equal(found.tool_call?.[1], found.round?.[1]);
+});
+
+test("the name of a tokenizer is cleaned once", () => {
+  const { recorder, turn } = inTurn({ secrets: ["e"] });
+  turn.usage({ input: { value: 1, source: "estimated" } }, "characters");
+  turn.end();
+  const { context } = recorder.finish({ status: "succeeded" });
+  assert.equal(context["estafeta.version.tokenizer"], "charactredactedrs");
+});
+
+test("a pause that seems to be before the session does not count", () => {
+  const session = (turns: number) => {
+    const recorder = start({ wallClock: () => Date.parse("2026-12-21") });
+    const round = recorder.run.child("round");
+    wait(2);
+    const open = round.child("session_open");
+    wait(1);
+    open.end();
+    // a log in seconds instead of milliseconds
+    const early = round.turn(open, undefined, { wall: 1.7e9 });
+    early.stop({ wall: 1.7e9 });
+    wait(1);
+    early.end();
+    if (turns > 1) {
+      const next = round.turn(open);
+      wait(20);
+      next.end();
+    }
+    return recorder.finish({ status: "succeeded" }).seconds.session;
+  };
+  assert.equal(session(1), 1);
+  // the pause that nobody can place counts
+  assert.equal(session(2), 21);
+});

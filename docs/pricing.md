@@ -37,16 +37,19 @@ To add a source, add it to `pricing/sources.toml`. The `models.dev` parser reads
 
 Every kind also has a metered-equivalent cost: what the tokens cost at the prices of the entry. The quota fraction needs `plan` in the backend, with a name that the table has. It is unknown when a run used more than one plan.
 
-A cost is unknown when the model has no price, or when the input or the output is. In these cases it is a **lower bound** at the cheapest price that is possible:
+A cost is unknown when the model has no price, when the input or the output is unknown, or when the turn and its calls name different models and a call has no price of its own. In these cases it is a **lower bound** at the cheapest price that is possible:
 
 - the input or the output is a lower bound, or nobody knows how much of the input came from the cache;
 - the turn wrote to the cache, or may have: the table has only the lowest price, and a write that lasts longer costs more;
 - the turn was cancelled or failed;
 - the turn crosses the start or the end of the peak hours;
-- the input of the whole turn is above the size where a request costs more, and the harness does not show each request.
+- the input of the whole turn is above the size where a request costs more, and the harness does not show each request;
+- a harness reports only a total per model for several requests, and that total is above this size;
+- the calls have their own prices, and the turn has a stronger count with more tokens than they have.
 
 ## Known limits
 
+- When the model calls have their own prices, the cost of the turn is their sum. A call that the harness does not show is missing from it, without a mark, unless the turn reports a higher total.
 - DeepSeek charges no peak price on Chinese public holidays. The table does not know them, so the cost is up to twice as high on those days.
 - Fees of tools, such as a web search, are not included.
 - A model id that a service accepts but does not list, such as `deepseek-v4-flash` on the DeepSeek API, has no price.
