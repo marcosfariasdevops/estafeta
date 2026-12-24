@@ -1,5 +1,5 @@
 import { isUtf8 } from "node:buffer";
-import { readlinkSync, realpathSync } from "node:fs";
+import { existsSync, readlinkSync, realpathSync, statfsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { InputError } from "./validation.ts";
@@ -122,18 +122,26 @@ export function followLinks(
 }
 
 function readEntry(path: string, name: string): Entry {
-  // too long for a name, while a path that is too long can exist
-  if (Buffer.byteLength(name) > 255) return "missing";
   // the links there lead each process to another place
   if (path === "/proc") return "unknown";
   try {
     const target = readlinkSync(path, "buffer");
     // as text, another name would take the place of such a target
-    return isUtf8(target) ? { target: target.toString() } : "unknown";
+    if (!isUtf8(target)) return "unknown";
+    // proc can be mounted in other places too
+    return statfsSync(dirname(path)).type === 0x9fa0
+      ? "unknown"
+      : { target: target.toString() };
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
+    if (code === "EINVAL") return "no link";
     if (code === "ENOENT" || code === "ENOTDIR") return "missing";
-    return code === "ENAMETOOLONG" ? "unknown" : "no link";
+    // too long for a name, while a path that is too long can exist
+    return code === "ENAMETOOLONG" &&
+      Buffer.byteLength(name) > 255 &&
+      Buffer.byteLength(path) < 4096
+      ? "missing"
+      : "unknown";
   }
 }
 
@@ -197,9 +205,13 @@ export function loginPaths(): string[] {
     ),
   ];
   // nothing can be read through a link that leads nowhere, such as to itself
-  const all = [...new Set(paths.flatMap((path) => followLinks(path)))].filter(
-    (path) => path !== "/",
-  );
+  const all = [
+    ...new Set(
+      paths.flatMap((path) =>
+        followLinks(path).filter((step) => step !== "/" || existsSync(path)),
+      ),
+    ),
+  ];
   return all.filter(
     (path) => !all.some((other) => path.startsWith(`${other}/`)),
   );
