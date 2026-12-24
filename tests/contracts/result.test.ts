@@ -14,7 +14,7 @@ const locate = { ...base, kind: "locate", locations: [location] };
 const implement = {
   ...base,
   kind: "implement",
-  changed_files: [{ path: "src/a*b\n.ts", change: "modified" }],
+  changed_files: [{ path: "src/a*b [ação] 👩‍💻.ts", change: "modified" }],
   checks: [
     { round: 1, exit_code: null, duration_ms: 5 },
     { round: 2, exit_code: 0, duration_ms: 5 },
@@ -40,6 +40,14 @@ test("an invented field, a wrong path and a reversed range are refused", () => {
   assert.throws(at({ score: 1 }), /locations\[0\]\.score: unknown field/);
   assert.throws(at({ path: "../a" }), /locations\[0\]\.path/);
   assert.throws(at({ path: "/etc/passwd" }), /locations\[0\]\.path/);
+  for (const path of ["a\x1b[2J", "a\nb", "a\x7f", "a\u{9b}2J", "a\u{2028}b"]) {
+    assert.throws(at({ path }), /locations\[0\]\.path: must be a path/);
+    const changed_files = [{ path, change: "added" }];
+    assert.throws(
+      () => validateResult("implement", { ...implement, changed_files }),
+      /changed_files\[0\]\.path: must be a path/,
+    );
+  }
   assert.throws(at({ line_start: 0 }), /locations\[0\]\.line_start/);
   assert.throws(at({ line_end: 2 }), /line_end: must not be before/);
   assert.throws(() => validateResult("implement", locate));

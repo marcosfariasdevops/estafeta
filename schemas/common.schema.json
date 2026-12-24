@@ -245,9 +245,9 @@
       }
     },
     "resultPath": {
-      "description": "a path relative to the workspace, without \"..\"",
+      "description": "a path relative to the workspace, without \"..\" or control characters",
       "type": "string",
-      "pattern": "^(?!/)(?!([\\s\\S]*/)?\\.\\.(/|$))[^\\x00]+$",
+      "pattern": "^(?!/)(?!([\\s\\S]*/)?\\.\\.(/|$))[^\\p{Cc}\\p{Zl}\\p{Zp}]+$",
       "maxLength": 4096
     },
     "label": {

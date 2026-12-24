@@ -94,7 +94,8 @@ Rules that the schema alone cannot say:
 
 - Paths are relative to the workspace, without `..`, `.` segments or wildcards, and never inside a `.git`. `.` alone is the whole repository; `write` and `scratch` do not accept it. These rules check the text only: links are checked on the host before the run ([ADR 0002](adr/0002-sandbox-strategy.md)).
 - A `write` or `scratch` path cannot lie in `deny`, and `scratch` cannot hold a `write` path. A target must lie in `read` and outside `deny`; for a glob, this looks at the directories before its first wildcard. `history` needs the whole repository as `read` and an empty `deny`.
-- The scope cannot include the directories of estafeta's own state and configuration, unless `deny` covers them.
+- The scope cannot include the directories of estafeta's own state and configuration, or a place where logins and keys are kept (`loginPaths` in `src/paths.ts`, [ADR 0003](adr/0003-backends-and-billing.md#keys-and-logins)), unless `deny` covers them. Symlinks are followed on both sides. Missing login directories count only for `write` and `scratch`.
+- A list of paths has at most 1000 entries.
 - An unknown field is an error, so a contract cannot carry a billing authorization or a privacy rule. `depends_on` is refused until batches exist.
 
 A result carries a run status, and an `implement` result also the outcome of its review. It has a `commit` only when the run succeeded and the review approved or was skipped. A token count always names its sources, and an unknown one has no value. Validation of a result stops at the first problem, because the agent can make it as large as it likes.

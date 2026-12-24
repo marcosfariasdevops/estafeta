@@ -73,6 +73,58 @@ function followFirst(path: string): string {
   return path;
 }
 
+/**
+ * Where harnesses and other programs keep logins and keys: their directories,
+ * and what those and the login files link to.
+ */
+export function loginPaths(): string[] {
+  const home = homedir();
+  const of = (variable: string, fallback: string) => {
+    const usual = join(home, fallback);
+    const value = process.env[variable];
+    return value && isAbsolute(value) ? [usual, value] : [usual];
+  };
+  const homes = {
+    codex: of("CODEX_HOME", ".codex"),
+    claude: of("CLAUDE_CONFIG_DIR", ".claude"),
+    data: of("XDG_DATA_HOME", ".local/share"),
+    config: of("XDG_CONFIG_HOME", ".config"),
+  };
+  const below = (directories: string[], ...names: string[]) =>
+    directories.flatMap((path) => names.map((name) => join(path, name)));
+  const paths = [
+    ...homes.codex,
+    ...below(homes.codex, "auth.json"),
+    ...homes.claude,
+    ...below(homes.claude, ".credentials.json"),
+    ...of("DSH_HOME", ".dsh"),
+    ...below(homes.data, "opencode", "opencode/auth.json", "keyrings"),
+    ...below(homes.config, "opencode", "gh", "gcloud", "git/credentials"),
+    ...below(
+      [home],
+      ".claude.json",
+      ".gemini",
+      ".gemini/antigravity-cli/antigravity-oauth-token-unified",
+      ".ssh",
+      ".gnupg",
+      ".password-store",
+      ".aws",
+      ".azure",
+      ".kube",
+      ".docker",
+      ".netrc",
+      ".npmrc",
+      ".pypirc",
+      ".git-credentials",
+      ".cargo/credentials.toml",
+    ),
+  ];
+  const all = [...new Set(paths.flatMap(followLinks))];
+  return all.filter(
+    (path) => !all.some((other) => path.startsWith(`${other}/`)),
+  );
+}
+
 /** Where estafeta keeps the ledger, traces and locks. */
 export function stateDir(): string {
   return join(base("XDG_STATE_HOME", ".local/state"), "estafeta");

@@ -39,17 +39,32 @@ const implement = {
   commit: "fix: stop",
 };
 
+/** Puts the variables back one by one: homedir() does not see a replaced process.env. */
+function restore(saved: NodeJS.ProcessEnv) {
+  for (const name of Object.keys(process.env))
+    if (!(name in saved)) delete process.env[name];
+  Object.assign(process.env, saved);
+}
+
 let dir: string;
 const saved = { ...process.env };
 before(() => {
   dir = mkdtempSync(join(tmpdir(), "estafeta-"));
+  process.env.HOME = join(dir, "home");
+  for (const name of [
+    "XDG_DATA_HOME",
+    "CODEX_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "DSH_HOME",
+  ])
+    delete process.env[name];
   process.env.XDG_STATE_HOME = "/state";
   process.env.XDG_CONFIG_HOME = "/config";
   process.env.ESTAFETA_CONFIG = "/config/profiles.toml";
 });
 after(() => {
   rmSync(dir, { recursive: true });
-  process.env = saved;
+  restore(saved);
 });
 
 /** The problems of a contract, as `key: message`. */
@@ -309,7 +324,7 @@ test("the default and the real directory of the configuration are protected", ()
       dir,
     );
   } finally {
-    process.env = saved;
+    restore(saved);
     rmSync(dir, { recursive: true });
   }
 });
@@ -374,4 +389,151 @@ test("estafeta's own state cannot be part of the scope", () => {
     "/",
   );
   assert.deepEqual(problems({ ...locate, read: ["src"] }, "/"), []);
+});
+
+/** Runs with a new home directory, and puts the environment back. */
+function withHome(run: (root: string, home: string) => void) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "estafeta-")));
+  const saved = { ...process.env };
+  const home = join(root, "home");
+  mkdirSync(home);
+  process.env.HOME = home;
+  delete process.env.XDG_STATE_HOME;
+  delete process.env.XDG_CONFIG_HOME;
+  delete process.env.ESTAFETA_CONFIG;
+  try {
+    run(root, home);
+  } finally {
+    restore(saved);
+    rmSync(root, { recursive: true });
+  }
+}
+
+test("a symlink does not hide estafeta's own directories", () => {
+  withHome((root, home) => {
+    const own = /estafeta's own state/;
+    mkdirSync(join(root, "data", "state", "estafeta"), { recursive: true });
+    mkdirSync(join(home, ".local"));
+    symlinkSync(join(root, "data", "state"), join(home, ".local", "state"));
+    const data = join(root, "data");
+    const state = join(data, "state");
+    refused({ ...locate, cwd: state }, "read", own);
+    refused({ ...locate, cwd: join(state, "estafeta") }, "read", own);
+    // the other way: the workspace leads to the state through a link
+    mkdirSync(join(root, "repo"));
+    symlinkSync(data, join(root, "repo", "link"));
+    const contract = { ...locate, cwd: join(root, "repo") };
+    refused(
+      { ...contract, read: ["link/state"], targets: ["link/state/x"] },
+      "read[0]",
+      own,
+    );
+    assert.deepEqual(problems({ ...contract, read: ["src"] }), []);
+  });
+});
+
+test("a workspace that links to the home directory is judged as the home", () => {
+  withHome((root, home) => {
+    mkdirSync(join(home, ".local", "state", "estafeta"), { recursive: true });
+    const link = join(root, "link");
+    symlinkSync(home, link);
+    const deny = [".config/estafeta"];
+    refused({ ...locate, cwd: link, deny }, "read", /estafeta's own state/);
+    // the same paths in deny hide them, also through the link
+    const both = [...deny, ".local/state/estafeta"];
+    assert.deepEqual(problems({ ...locate, cwd: link, deny: both }), []);
+    assert.deepEqual(problems({ ...locate, cwd: home, deny: both }), []);
+  });
+});
+
+test("a workspace that links into .git is refused", () => {
+  withHome((root) => {
+    mkdirSync(join(root, "repo", ".git", "x"), { recursive: true });
+    symlinkSync(join(root, "repo", ".git", "x"), join(root, "link"));
+    refused({ ...locate, cwd: join(root, "link") }, "cwd", /\.git/);
+  });
+});
+
+test("a contract cannot reach a directory with logins or keys", () => {
+  withHome((root, home) => {
+    const secret = /place for logins or keys/;
+    const own = [".config/estafeta", ".local/state/estafeta"];
+    for (const path of [
+      ".ssh",
+      ".gnupg",
+      ".codex",
+      ".claude",
+      ".gemini",
+      ".dsh",
+      ".local/share/opencode",
+      ".aws",
+      ".config/gh",
+    ]) {
+      const full = join(home, path);
+      mkdirSync(full, { recursive: true });
+      refused({ ...locate, cwd: full }, "read", secret);
+      refused({ ...locate, cwd: join(full, "sub") }, "read", secret);
+      refused({ ...locate, cwd: home, deny: own }, "read", secret);
+      assert.deepEqual(
+        problems({ ...locate, cwd: home, deny: [...own, path] }),
+        [],
+        path,
+      );
+      symlinkSync(full, join(root, "link"));
+      refused({ ...locate, cwd: join(root, "link") }, "read", secret);
+      rmSync(join(root, "link"));
+      rmSync(full, { recursive: true });
+    }
+    writeFileSync(join(home, ".netrc"), "");
+    refused({ ...locate, cwd: home, deny: own }, "read", secret);
+  });
+});
+
+test("a write path cannot hold a login directory that does not exist yet", () => {
+  withHome((root) => {
+    const contract = { ...implement, cwd: root, read: ["src"] };
+    const found = problems({ ...contract, write: ["home"] });
+    // with authorized_keys in a new ~/.ssh, the agent could log in to the host
+    assert.ok(found.some((text) => /^write\[0\]: .*\/\.ssh\b/.test(text)));
+    assert.deepEqual(problems({ ...contract, write: ["src"] }), []);
+  });
+});
+
+test("the login of a harness is protected where its variable or a link puts it", () => {
+  withHome((root, home) => {
+    const secret = /place for logins or keys/;
+    const at = (name: string) => ({ ...locate, cwd: join(root, name) });
+    for (const name of ["codex", "claude", "dsh", "data", "dotfiles"])
+      mkdirSync(join(root, name));
+    mkdirSync(join(root, "data", "opencode"));
+    assert.deepEqual(problems(at("codex")), []);
+    process.env.CODEX_HOME = join(root, "codex");
+    process.env.CLAUDE_CONFIG_DIR = join(root, "claude");
+    process.env.DSH_HOME = join(root, "dsh");
+    process.env.XDG_DATA_HOME = join(root, "data");
+    for (const name of ["codex", "claude", "dsh", "data"])
+      refused(at(name), "read", secret);
+    mkdirSync(join(home, ".claude"));
+    writeFileSync(join(root, "dotfiles", "login.json"), "{}");
+    symlinkSync(
+      join(root, "dotfiles", "login.json"),
+      join(home, ".claude", ".credentials.json"),
+    );
+    refused(at("dotfiles"), "read", secret);
+  });
+});
+
+test("a list of paths has a limit, and passing it costs little", () => {
+  const paths = (count: number) =>
+    Array.from({ length: count }, (_, i) => `d/${i}`);
+  const start = performance.now();
+  for (const key of ["read", "deny", "targets"])
+    refused({ ...locate, [key]: paths(20_000) }, key, /at most 1000/);
+  for (const key of ["read", "deny", "write", "scratch"])
+    refused({ ...implement, [key]: paths(20_000) }, key, /at most 1000/);
+  assert.ok(performance.now() - start < 1000);
+  assert.deepEqual(
+    problems({ ...implement, read: paths(1000), write: paths(1000) }),
+    [],
+  );
 });

@@ -1,11 +1,12 @@
+import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type {
   ImplementContract as ImplementInput,
   LocateContract as LocateInput,
 } from "../generated/schemas.ts";
 import { readInput } from "../input.ts";
-import { configPaths, stateDir } from "../paths.ts";
-import { check, InputError, type Problem } from "../validation.ts";
+import { configPaths, followLinks, loginPaths, stateDir } from "../paths.ts";
+import { check, InputError, oneLine, type Problem } from "../validation.ts";
 
 type WithDefaults<T, K extends keyof T> = T & Required<Pick<T, K>>;
 type Common = "cwd" | "timeout" | "history";
@@ -20,6 +21,8 @@ export type ImplementContract = WithDefaults<
 export type Contract = LocateContract | ImplementContract;
 
 const kinds = ["locate", "implement"];
+/** The `maxItems` of the lists in the schemas. */
+const maxItems = 1000;
 
 /** Reads a contract from a `.toml` or `.json` file. Throws an InputError. */
 export function loadContract(file: string, cwd?: string): Contract {
@@ -55,6 +58,18 @@ export function validateContract(
     throw new InputError(source, [
       { key: "kind", message: `must be one of: ${kinds.join(", ")}` },
     ]);
+  // the schema says the same, but compares the items of a huge list first
+  const huge = Object.keys(copy).filter(
+    (key) => Array.isArray(copy[key]) && copy[key].length > maxItems,
+  );
+  if (huge.length)
+    throw new InputError(
+      source,
+      huge.map((key) => ({
+        key: oneLine(key).slice(0, 64),
+        message: `must have at most ${maxItems} entries`,
+      })),
+    );
   const problems = check(`contract-${kind}`, copy, { trusted: true }).map(
     (problem) =>
       problem.key === "depends_on"
@@ -89,7 +104,7 @@ function beforeGlob(target: string): string {
 function findConflicts(contract: Contract): Problem[] {
   const problems: Problem[] = [];
   const { cwd } = contract;
-  if (cwd.split("/").includes(".git"))
+  if (followLinks(cwd).some((path) => path.split("/").includes(".git")))
     problems.push({ key: "cwd", message: "must not be inside .git" });
   const read = contract.read ?? ["."];
   const deny = (contract.deny ?? []).map((path) => resolve(cwd, path));
@@ -146,20 +161,58 @@ function findConflicts(contract: Contract): Problem[] {
         });
     }
 
-  for (const [name, own] of [
-    ["state", stateDir()],
-    ...configPaths().map((path) => ["configuration", path] as const),
-  ] as const) {
-    if (denied(own)) continue;
-    for (const [key, paths] of [["read", read] as const, ...writable])
-      for (const [i, path] of paths.entries()) {
-        const full = resolve(cwd, path);
-        if (inside(own, full) || inside(full, own))
+  problems.push(
+    ...findProtected(contract, [["read", read] as const, ...writable]),
+  );
+  return problems;
+}
+
+/**
+ * Finds paths that are in, or contain, a directory that no agent may reach.
+ * Both sides are compared through every symlink on the way.
+ */
+function findProtected(
+  { cwd, read, deny = [] }: Contract,
+  fields: (readonly [string, string[]])[],
+): Problem[] {
+  // a link in the path of the workspace does not matter; one that deny names hides only itself
+  const hidden = followLinks(cwd).flatMap((root) =>
+    deny.map((path) => resolve(root, path)),
+  );
+  const visible = (paths: string[]) =>
+    paths.filter((own) => !hidden.some((path) => inside(own, path)));
+  const own = (name: string) => (found: string) =>
+    `includes estafeta's own ${name} (${found}); add it to deny or name other paths`;
+  const groups = [
+    { paths: visible(followLinks(stateDir())), message: own("state") },
+    { paths: visible(configPaths()), message: own("configuration") },
+    {
+      paths: visible(loginPaths()),
+      message: (found: string) =>
+        `includes a place for logins or keys (${found}); add it to deny or name other paths`,
+      // most of these are not there, and a missing one has nothing to read
+      optional: true,
+    },
+  ];
+  const problems: Problem[] = [];
+  for (const [key, paths] of fields)
+    for (const [i, path] of paths.entries()) {
+      const steps = followLinks(resolve(cwd, path));
+      for (const { paths, message, optional } of groups) {
+        const found = paths.filter((entry) =>
+          steps.some(
+            (step) =>
+              inside(step, entry) ||
+              (inside(entry, step) &&
+                (!optional || key !== "read" || existsSync(entry))),
+          ),
+        );
+        if (found.length)
           problems.push({
-            key: key === "read" && !contract.read ? key : `${key}[${i}]`,
-            message: `includes estafeta's own ${name} (${own}); add it to deny or name other paths`,
+            key: key === "read" && !read ? key : `${key}[${i}]`,
+            message: message(found.join(", ")),
           });
       }
-  }
+    }
   return problems;
 }

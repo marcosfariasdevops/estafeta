@@ -82,6 +82,13 @@ estafeta reads the kind of login, never its owner, before each run:
 
 A login that is only a key, as that of OpenCode, has no such protection. A login format that estafeta does not know is refused, not copied as it is.
 
+**A contract cannot reach the logins and keys of the host** (decided in #95, 2026-12-24). A caller over MCP can be tricked by something it read, and could ask for a contract that sends `~/.ssh` or a refresh token to a model provider. Validation refuses a contract with a `read`, `write` or `scratch` path that is in, or contains, the login directory of a harness, `~/.ssh`, `~/.gnupg` or a known place of other credentials, such as `~/.aws` and `~/.netrc`. The list is `loginPaths` in `src/paths.ts`.
+
+- It follows symlinks, and the variables that move a harness's directory, such as `CODEX_HOME`.
+- `deny` lifts the refusal, because a denied path is not in the jail. A `write` path is refused even when the directory does not exist yet: an agent could create `~/.ssh/authorized_keys`.
+- A repository inside such a directory, for example one with the skills in `~/.claude`, cannot be a workspace. Work in a clone elsewhere.
+- The list is not complete: a secret in any other place is not recognized. So the MCP server (#16) also accepts only workspaces below roots that the user configured.
+
 ### Provider names
 
 The privacy rules (#48) match on `provider`: who receives the code, not who made the model.
