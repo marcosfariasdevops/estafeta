@@ -35,7 +35,7 @@
     "lint": "biome check --error-on-warnings",
     "format": "biome check --write",
     "pretest": "pnpm run build",
-    "test": "node --test \"tests/**/*.test.ts\"",
+    "test": "timeout --foreground -k 10 300 node --test --test-timeout=60000 \"tests/**/*.test.ts\"",
     "test:hostile": "node --test --test-reporter=spec tests/hostile/suite.ts"
   },
   "devDependencies": {

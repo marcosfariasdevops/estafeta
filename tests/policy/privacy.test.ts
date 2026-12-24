@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -142,10 +144,10 @@ test("a rule does not reach a neighbour with a similar name", () => {
 });
 
 test("a glob with many wildcards is matched quickly", () => {
-  const rule = { r: { paths: [`/${"*a".repeat(60)}b`], deny: ["openai"] } };
+  const rule = { r: { paths: [`/${"*a".repeat(5)}b`], deny: ["openai"] } };
   const repository = {
-    paths: [`/${"a".repeat(300)}`],
-    places: [`/${"a".repeat(300)}`],
+    paths: [`/${"a".repeat(150)}`],
+    places: [`/${"a".repeat(150)}`],
     aliases: [],
     remotes: [],
     mentions: [],
@@ -504,6 +506,32 @@ test("a remote with an @ in its password or a port in brackets is read", () => {
     "[git@github.com:22]:acme/app",
   ])
     assert.equal(normalizeRemote(url), "github.com/acme/app", url);
+});
+
+test("git never starts the file system monitor that a workspace names", () => {
+  // no command used today starts it with git 2.43, so look at each call instead
+  const bin = join(dir, "bin");
+  const log = join(dir, "calls");
+  mkdirSync(bin);
+  const real = execFileSync("sh", ["-c", "command -v git"], {
+    encoding: "utf8",
+  }).trim();
+  writeFileSync(
+    join(bin, "git"),
+    `#!/bin/sh\necho "$*" >> "${log}"\nexec "${real}" "$@"\n`,
+  );
+  chmodSync(join(bin, "git"), 0o755);
+  const { PATH } = process.env;
+  process.env.PATH = `${bin}:${PATH}`;
+  try {
+    findRepository(repo);
+  } finally {
+    process.env.PATH = PATH;
+  }
+  const calls = readFileSync(log, "utf8").trim().split("\n");
+  assert.ok(calls.length > 1);
+  for (const call of calls)
+    assert.match(call, /^-c core\.fsmonitor=false /, call);
 });
 
 test("a rule for a linked worktree alone does not replace the default", () => {

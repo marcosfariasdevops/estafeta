@@ -117,7 +117,7 @@ test("a huge result is refused quickly", () => {
     () =>
       validateResult("locate", {
         ...locate,
-        locations: Array(100_000).fill({}),
+        locations: Array(10_000).fill({}),
       }),
     (error) => error instanceof Error && error.message.length < 500,
   );

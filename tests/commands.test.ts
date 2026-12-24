@@ -35,6 +35,7 @@ function estafeta(args: string[], { cwd = "other", env = {} } = {}) {
   return spawnSync(process.execPath, [bin, ...args], {
     cwd: join(dir, cwd),
     encoding: "utf8",
+    timeout: 30_000,
     env: { PATH: process.env.PATH, HOME: dir, ...env },
   });
 }
@@ -294,21 +295,29 @@ test("a long run of spaces is cleaned quickly", () => {
 });
 
 test("a pipe that closes early is not an error", () => {
+  // not the option of spawnSync, which would end only bash
   const run = spawnSync(
-    "bash",
+    "timeout",
     [
+      "30",
+      "bash",
       "-c",
       'set -o pipefail; "$0" "$1" profiles | true; echo "$?"',
       process.execPath,
       bin,
     ],
-    { encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir } },
+    {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: dir },
+    },
   );
   assert.equal(run.stdout, "0\n");
   assert.equal(run.stderr, "");
   const failed = spawnSync(
-    "bash",
+    "timeout",
     [
+      "30",
+      "bash",
       "-c",
       'set -o pipefail; "$0" "$1" nope 2>&1 | true; echo "$?"',
       process.execPath,

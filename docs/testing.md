@@ -34,6 +34,8 @@ Node runs the TypeScript tests directly by stripping types, so the sources use o
 
 `src/generated/schemas.ts` comes from `schemas/`. After a change there, run `pnpm run generate`; a test fails when the two differ.
 
+A test that waits for more than a minute fails (`--test-timeout` in `package.json`). That limit cannot stop code that never yields, so `timeout` ends the whole run after five minutes. "failing tests" at the end of the report then names the file; "Interrupted while running" can list files that had finished. A file also waits for the five minutes when a test that failed left a timer, a server or a process open. A test that starts estafeta gives it a time limit, because the limit of the run does not reach it. Keep hostile inputs so small that a slow implementation fails its own time check first.
+
 The package depends on itself through `link:`, so `pnpm exec estafeta` runs the built CLI from the checkout.
 
 CI runs the gate on the lowest Node version that `package.json` accepts. `.github/workflows/ci.yml` and this file are listed in `own` in `.standard.toml`, so repo-standard no longer updates them; port its changes by hand.
