@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -225,7 +225,10 @@ test("the sandbox policy and the MCP servers come with their values", () => {
   const config = validateConfig({
     version: 1,
     mcp: { docs: { command: "docs-server" } },
-    sandbox: { default: { tasks: 64 }, big: { memory_mb: 16384 } },
+    sandbox: {
+      default: { tasks: 64 },
+      big: { memory_mb: 16384, tools: ["~/.cargo/bin/", "/opt/node"] },
+    },
     profiles: {
       a: { harness: "codex", model: "m", mcp: ["docs"] },
       b: { harness: "codex", model: "m", sandbox: "big" },
@@ -239,6 +242,11 @@ test("the sandbox policy and the MCP servers come with their values", () => {
   const b = resolveProfile(config, "b", "locate", flat);
   assert.equal(b.sandbox.memory_mb, 16384);
   assert.equal(b.sandbox.tasks, 1024);
+  assert.deepEqual(a.sandbox.tools, []);
+  assert.deepEqual(b.sandbox.tools, [
+    join(homedir(), ".cargo/bin"),
+    "/opt/node",
+  ]);
 });
 
 test("the billing of a login follows its kind, and an unknown kind is metered", () => {

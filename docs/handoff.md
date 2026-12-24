@@ -17,7 +17,7 @@ Milestones 1, 2, 3 and 6 are done. The work paused on 2026-12-22, before milesto
 5. Run the harnesses in `srt` (#75) before the mounts (#98) and the logins (#99), because the result can change the choice of sandbox. It spends the quota of the owner's accounts, so ask first.
 6. The executor (#13) puts the parts #96 and #98 to #101 together.
 
-Four decisions are open. Each issue has a proposal: how to keep a contract out of login directories (#95), what backs a `scratch` path (#98), who installs acpx and the adapters (#99), and which jail runs the check that counts (#18).
+Three decisions are open. Each issue has a proposal: what backs a `scratch` path (#98), who installs acpx and the adapters (#99), and which jail runs the check that counts (#18).
 
 Follow `AGENTS.md` for issues, worktrees, commits, pull requests and review.
 

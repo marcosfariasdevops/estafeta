@@ -94,7 +94,8 @@ Rules that the schema alone cannot say:
 
 - Paths are relative to the workspace, without `..`, `.` segments or wildcards, and never inside a `.git`. `.` alone is the whole repository; `write` and `scratch` do not accept it. These rules check the text only: links are checked on the host before the run ([ADR 0002](adr/0002-sandbox-strategy.md)).
 - A `write` or `scratch` path cannot lie in `deny`, and `scratch` cannot hold a `write` path. A target must lie in `read` and outside `deny`; for a glob, this looks at the directories before its first wildcard. `history` needs the whole repository as `read` and an empty `deny`.
-- The scope cannot include the directories of estafeta's own state and configuration, unless `deny` covers them.
+- The scope cannot include the directories of estafeta's own state and configuration, or a place where logins and keys are kept (`loginPaths` in `src/paths.ts`, [ADR 0003](adr/0003-backends-and-billing.md#keys-and-logins)), unless a path only contains them, without a link on the way, and `deny` covers them. Symlinks are followed on both sides, as the kernel does it. A path is refused when its end cannot be known: more than 40 links, a way through `/proc`, a link to a name that is not UTF-8, a directory that cannot be read, or a path too long for the kernel. Missing login directories count only for `write` and `scratch`.
+- A list of paths has at most 1000 entries.
 - An unknown field is an error, so a contract cannot carry a billing authorization or a privacy rule. `depends_on` is refused until batches exist.
 
 A result carries a run status, and an `implement` result also the outcome of its review. It has a `commit` only when the run succeeded and the review approved or was skipped. A token count always names its sources, and an unknown one has no value. Validation of a result stops at the first problem, because the agent can make it as large as it likes.
@@ -109,11 +110,13 @@ The user's configuration is `$XDG_CONFIG_HOME/estafeta/profiles.toml` (`~/.confi
 | `tiers` | other names for profiles, which a contract can use |
 | `backends.<name>` | a service: `provider`, `base_url`, `protocols`, `key_env`, `billing`, `overflow`, `plan`, `pricing`, `headers` ([ADR 0003](adr/0003-backends-and-billing.md)). The name of a harness stands for its own login and takes only `overflow`, `plan` and `pricing` |
 | `mcp.<name>` | an MCP server: `command`, `args` and `env` (names only), or `url` |
-| `sandbox.<name>` | limits of a run, extra hosts, and whether it may run without a cgroup. `default` applies to a profile that names none |
+| `sandbox.<name>` | limits of a run, extra hosts, `tools` of the host, and whether it may run without a cgroup. `default` applies to a profile that names none |
 | `privacy.<name>` | which providers may receive the code of which repositories; see [privacy.md](privacy.md) |
 | `skill_rules` | globs for `model`, `backend` and `harness`, a list of `kinds`, and the skills to add |
 
 Keys stay in environment variables, which the configuration names in capitals. Values that look like a key are refused in headers and MCP servers. This finds common mistakes, not every secret.
+
+The jail has none of the programs in the user's home. `tools` of a sandbox policy names host directories for it, such as `~/.cargo/bin`: absolute, or starting with `~/`. They cannot hold, or lie in, estafeta's own directories or a place of logins, and a contract cannot name them. A place of logins that does not exist yet does not count: `~/.cargo` passes until `cargo login` writes its file, so name `~/.cargo/bin`, and the executor must ask `protectedPlaces` and `toolInWorkspace` again before it mounts them (#98). `validate` also refuses a profile whose tools overlap with the repository of the workspace. It does not know the other worktrees of that repository or, from a submodule, its superproject. An MCP server with a `url` needs its host in `allow_hosts` of the policy of each profile that uses it.
 
 Resolving a profile for a session kind (`locate`, `implement` or `review`) gives one session and its fallbacks:
 

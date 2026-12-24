@@ -478,7 +478,7 @@ export interface Protocols {
   "anthropic-messages"?: string;
 }
 /**
- * Limits of a run and hosts it may reach besides the model (ADR 0002).
+ * Limits of a run, and the hosts and host tools it may reach besides the model (ADR 0002).
  */
 export interface SandboxPolicy {
   memory_mb?: number;
@@ -502,6 +502,14 @@ export interface SandboxPolicy {
    * Items: an exact host name in lower case, without scheme, port or wildcard
    */
   allow_hosts?: string[];
+  /**
+   * Host directories with programs that the run needs, such as the toolchain of the check. The jail gets them read-only, and in PATH where they hold programs.
+   *
+   * @maxItems 100
+   *
+   * Items: an absolute path, or one that starts with "~/", without "..", ":" or wildcards
+   */
+  tools?: string[];
   /**
    * Run with limits per process only when there is no user systemd.
    */
@@ -542,11 +550,15 @@ export interface ImplementContract {
   /**
    * Files and directories the agent may read; "." is the whole repository. Left out, it is the whole repository. Git-ignored paths are included only when named.
    *
+   * @maxItems 1000
+   *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
   read?: string[];
   /**
    * Paths hidden from the agent, also inside read and write paths.
+   *
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
@@ -567,12 +579,15 @@ export interface ImplementContract {
    * Files and directories the agent may change. A file that does not exist yet needs its directory here.
    *
    * @minItems 1
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
   write: string[];
   /**
    * Git-ignored paths the check may write, such as target/ or dist/. Never committed.
+   *
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
@@ -637,11 +652,15 @@ export interface LocateContract {
   /**
    * Files and directories the agent may read; "." is the whole repository. Left out, it is the whole repository. Git-ignored paths are included only when named.
    *
+   * @maxItems 1000
+   *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
   read?: string[];
   /**
    * Paths hidden from the agent, also inside read and write paths.
+   *
+   * @maxItems 1000
    *
    * Items: a path relative to the workspace, without "..", "*", "." or empty segments, and not inside .git
    */
@@ -658,6 +677,7 @@ export interface LocateContract {
    * Files, directories or globs to search.
    *
    * @minItems 1
+   * @maxItems 1000
    *
    * Items: a path or glob relative to the workspace, without "..", "." or empty segments, and not inside .git
    */
@@ -831,7 +851,7 @@ export interface Observation {
 }
 export interface ChangedFile {
   /**
-   * a path relative to the workspace, without ".."
+   * a path relative to the workspace, without ".." or control characters
    */
   path: string;
   change: "added" | "modified" | "deleted";
@@ -857,7 +877,7 @@ export interface ReviewResult {
 }
 export interface ReviewFinding {
   /**
-   * a path relative to the workspace, without ".."
+   * a path relative to the workspace, without ".." or control characters
    */
   path?: string;
   line?: number;
@@ -897,7 +917,7 @@ export interface LocateResult {
  */
 export interface Location {
   /**
-   * a path relative to the workspace, without ".."
+   * a path relative to the workspace, without ".." or control characters
    */
   path: string;
   line_start: number;
@@ -1396,10 +1416,18 @@ export interface SpanAttributes {
    */
   "estafeta.usage.estimator"?: string;
   /**
+   * On a model call: its counts add up several requests to one model, and nobody knows when each ran.
+   */
+  "estafeta.usage.several_requests"?: true;
+  /**
    * On a turn: the id of the session_open span of its session.
    */
   "estafeta.session"?: string;
   "estafeta.time.session"?: number;
+  /**
+   * On a turn: the seconds from the end of its work until it was closed, such as an estimate. They are not in the session.
+   */
+  "estafeta.time.after_stop"?: number;
   "estafeta.time.to_first_token"?: number;
   "estafeta.time.model"?: number;
   "estafeta.time.tool"?: number;

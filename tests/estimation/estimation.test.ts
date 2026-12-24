@@ -373,6 +373,77 @@ test("many different words do not make the next count slow", async () => {
   assert.ok(performance.now() - start < 1500);
 });
 
+/** A run with an open turn, for a clock in seconds. */
+function open(clock?: () => number) {
+  const recorder = new Recorder({
+    runId: `estimate-${++runs}`,
+    context: {
+      "estafeta.contract.id": "x",
+      "estafeta.contract.kind": "locate",
+      "estafeta.profile": "p",
+      "gen_ai.agent.name": "codex",
+      "estafeta.backend": "b",
+      "estafeta.billing": "metered",
+      "gen_ai.request.model": "gpt-5.6-luna",
+      "estafeta.version.estafeta": "0.0.0",
+    },
+    directory,
+    ...(clock && { clock: () => BigInt(Math.round(clock() * 1e9)) }),
+  });
+  const session = recorder.run.child("session_open");
+  session.end();
+  const turn = recorder.run.child("round").turn(session);
+  return { recorder, turn };
+}
+const luna = { harness: "codex" as const, model: "gpt-5.6-luna" };
+
+test("the time of an estimate is not in the session", async () => {
+  let now = 0;
+  const { recorder, turn } = open(() => now);
+  now = 5;
+  const waiting = estimateUsage(turn, luna, text);
+  now = 9;
+  await waiting;
+  turn.end();
+  const { seconds, usage } = recorder.finish({ status: "succeeded" });
+  assert.equal(seconds.session, 5);
+  assert.deepEqual(usage?.input.sources, ["estimated"]);
+});
+
+test("a timer can run while a long text is counted", async () => {
+  const { count } = await estimatorFor("deepseek-v4.1-flash");
+  count("");
+  const { recorder, turn } = open();
+  const long = { ...text, answer: "a's ".repeat(maxCounted / 4) };
+  let longest = 0;
+  let last = performance.now();
+  const timer = setInterval(() => {
+    longest = Math.max(longest, performance.now() - last);
+    last = performance.now();
+  }, 1);
+  const start = performance.now();
+  await estimateUsage(
+    turn,
+    { harness: "codex", model: "deepseek-v4.1-flash" },
+    long,
+  );
+  const whole = performance.now() - start;
+  longest = Math.max(longest, performance.now() - last);
+  clearInterval(timer);
+  assert.ok(longest < whole / 2, `${longest} of ${whole} ms`);
+  turn.end();
+  recorder.finish({ status: "succeeded" });
+});
+
+test("a turn that ends during its estimate stays as it ended", async () => {
+  const { recorder, turn } = open();
+  const waiting = estimateUsage(turn, luna, text);
+  turn.end("cancelled", "timeout");
+  const { usage } = recorder.finish({ status: "timed_out" });
+  await waiting;
+  assert.deepEqual(usage?.input, { sources: ["unknown"] });
+});
+
 test("a count that arrives while the tokenizer loads is not hidden", async () => {
   const recorder = new Recorder({
     runId: `estimate-${++runs}`,

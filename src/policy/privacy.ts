@@ -1,16 +1,23 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, normalize, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
-import { configFile, followLinks } from "../paths.ts";
+import { configFile, expandHome, followLinks } from "../paths.ts";
 import type { Problem } from "../validation.ts";
+
+// the other one resolves "link/.." as text, and the kernel does not
+const realpath = realpathSync.native;
 
 /** What privacy rules match on. */
 export interface Repository {
   /** Real paths: the workspace, the root of its worktree and the main repository. */
   paths: string[];
+  /**
+   * The real paths that rules must cover, each of them, to replace the default:
+   * the workspace, and the main repository of a linked worktree.
+   */
+  places: string[];
   /** Other paths of the workspace and the root, through each symlink on the way. */
   aliases: string[];
   /** The addresses that git uses for the named remotes, as `host/path`. */
@@ -38,16 +45,15 @@ export function findRepository(
   workspace: string,
   { history = false }: { history?: boolean } = {},
 ): Repository {
-  const cwd = realpathSync(workspace);
+  const cwd = realpath(workspace);
   if (!statSync(cwd).isDirectory()) throw new Error("is not a directory");
   const paths = new Set([cwd]);
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
   const aliases = new Set(
     [workspace, process.env.PWD ?? cwd]
-      .flatMap(followLinks)
+      .flatMap((path) => followLinks(path))
       .filter(
-        (path) =>
-          path !== cwd && existsSync(path) && realpathSync(path) === cwd,
+        (path) => path !== cwd && existsSync(path) && realpath(path) === cwd,
       ),
   );
   const root = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir");
@@ -55,6 +61,7 @@ export function findRepository(
     if (/not a git repository/.test(root.stderr) && !hasGit(cwd))
       return {
         paths: [cwd],
+        places: [cwd],
         aliases: [...aliases],
         remotes: [],
         mentions: [],
@@ -62,10 +69,14 @@ export function findRepository(
       };
     throw new Error(`git cannot read ${cwd}: ${root.stderr.trim()}`);
   }
+  let place = cwd;
   const top = git(cwd, "rev-parse", "--show-toplevel");
   if (top.status === 0) {
-    const path = realpathSync(line(top.stdout));
-    if (history) paths.delete(cwd);
+    const path = realpath(line(top.stdout));
+    if (history) {
+      paths.delete(cwd);
+      place = path;
+    }
     paths.add(path);
     const below = `/${relative(path, cwd)}`;
     for (const alias of [...aliases])
@@ -75,18 +86,25 @@ export function findRepository(
   for (const path of main.paths) paths.add(path);
   return {
     paths: [...paths],
+    places: [place, ...main.places],
     aliases: [...aliases],
     ...findRemotes(cwd),
     detached: main.detached,
   };
 }
 
-/** Where the main repository is, also from a linked worktree. */
-function findMain(cwd: string): { paths: string[]; detached: boolean } {
-  const ask = (...args: string[]) =>
-    line(must(git(cwd, "rev-parse", "--path-format=absolute", ...args)));
-  const gitDir = realpathSync(ask("--git-dir"));
-  const common = realpathSync(ask("--git-common-dir"));
+/**
+ * Where the main repository is, also from a linked worktree. `places` holds
+ * where its files are when that is not here.
+ */
+function findMain(
+  cwd: string,
+): Pick<Repository, "paths" | "places" | "detached"> {
+  const askIn = (from: string, ...args: string[]) =>
+    line(must(git(from, "rev-parse", "--path-format=absolute", ...args)));
+  const ask = (...args: string[]) => askIn(cwd, ...args);
+  const gitDir = realpath(ask("--git-dir"));
+  const common = realpath(ask("--git-common-dir"));
   const setting = (...args: string[]) =>
     ["config", "config.worktree"]
       .map((name) => join(common, name))
@@ -94,30 +112,43 @@ function findMain(cwd: string): { paths: string[]; detached: boolean } {
       .map((file) => line(git(cwd, "config", "--file", file, ...args).stdout))
       .findLast(Boolean);
 
+  const bare = () => setting("--type=bool", "--get", "core.bare") === "true";
+  // core.worktree can be out of date, or name any directory
+  const isMain = (path: string) => {
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
+    const { status, stdout } = git(path, "rev-parse", "--absolute-git-dir");
+    return status === 0 && realpath(line(stdout)) === common;
+  };
+
   const usual = common.endsWith("/.git");
   const paths = [usual ? dirname(common) : common];
+  const linked = gitDir !== common;
+  let files = paths;
   // a submodule keeps its .git elsewhere and says here where its files are
   const worktree = setting("--get", "core.worktree");
   if (worktree) {
     const path = resolve(common, worktree);
-    paths.push(existsSync(path) ? realpathSync(path) : path);
+    files = [existsSync(path) ? realpath(path) : path];
+    paths.push(...files);
   }
-  // a submodule in a linked worktree of its superproject has a place in the main one
-  const above = ask("--show-superproject-working-tree");
-  const parent = above ? findMain(above) : undefined;
-  if (parent) {
+  const places = linked ? [...files] : [];
+  let detached = linked && !usual && !worktree && !bare();
+  // a submodule in a linked worktree of its superproject has a place in the main
+  // one, and so has a linked worktree made from that submodule
+  const main = linked && worktree ? files.filter(isMain) : [];
+  for (const from of [cwd, ...main]) {
+    const above = askIn(from, "--show-superproject-working-tree");
+    if (!above) continue;
+    const parent = findMain(above);
     const place = relative(
-      realpathSync(above),
-      realpathSync(ask("--show-toplevel")),
+      realpath(above),
+      realpath(askIn(from, "--show-toplevel")),
     );
     paths.push(...parent.paths.map((path) => join(path, place)));
+    places.push(...parent.places.map((path) => join(path, place)));
+    detached ||= parent.detached;
   }
-  const bare = setting("--type=bool", "--get", "core.bare") === "true";
-  return {
-    paths,
-    detached:
-      parent?.detached || (gitDir !== common && !usual && !worktree && !bare),
-  };
+  return { paths, places, detached };
 }
 
 /** The addresses for fetching and pushing, and others that the configuration names. */
@@ -218,18 +249,19 @@ function applies(
 }
 
 /**
- * Whether these rules say enough to leave the default out: one is about the
- * whole workspace by its real path, or together they know every remote. A
- * link, a branch or one public remote must not open a private repository.
+ * Whether these rules say enough to leave the default out: together they cover
+ * the whole workspace and its main repository by their real paths, or they know
+ * every remote. A link, a linked worktree, a branch or one public remote must
+ * not open a private repository.
  */
 function replaceDefault(
   rules: Rule[],
-  { paths, remotes }: Repository,
+  { places, remotes, detached }: Repository,
 ): boolean {
+  const known = rules.flatMap(globs);
   return (
-    rules
-      .flatMap(globs)
-      .some((glob) => paths.some((path) => covers(glob, path))) ||
+    (!detached &&
+      places.every((path) => known.some((glob) => covers(glob, path)))) ||
     (remotes.length > 0 &&
       remotes.every((remote) =>
         rules.some((rule) => coversRemote(rule, remote)),
@@ -246,7 +278,7 @@ const globs = (rule: Rule) => (rule.paths ?? []).flatMap(canonical);
 export function missingPaths({ privacy = {} }: Config): Problem[] {
   return Object.entries(privacy).flatMap(([name, { paths = [] }]) =>
     paths.flatMap((glob, i) => {
-      const start = beforeGlob(expand(glob));
+      const start = beforeGlob(expandHome(glob));
       return existsSync(start)
         ? []
         : [
@@ -259,16 +291,13 @@ export function missingPaths({ privacy = {} }: Config): Problem[] {
   );
 }
 
-const expand = (glob: string) =>
-  normalize(glob.startsWith("~/") ? join(homedir(), glob.slice(2)) : glob);
-
 /** A path glob as written and with the symlinks of its fixed part resolved. */
 function canonical(glob: string): string[] {
-  const full = expand(glob);
+  const full = expandHome(glob);
   const clean = full.length > 1 ? full.replace(/\/+$/, "") : full;
   const start = beforeGlob(clean);
   if (!existsSync(start)) return [clean];
-  return [clean, join(realpathSync(start), clean.slice(start.length))];
+  return [clean, join(realpath(start), clean.slice(start.length))];
 }
 
 /** The directories of a glob before its first wildcard. */
@@ -329,18 +358,24 @@ function walk(glob: string, text: string) {
 }
 
 /** `git@Host:Acme/x.git` and `https://user@host/acme/x` become `host/acme/x`. */
-export function normalizeRemote(url: string): string {
+export function normalizeRemote(address: string): string {
+  // `git::https://...` names the helper that git uses for the address
+  const url = address.replace(/^(?:[a-z0-9][a-z0-9+.-]*::)+/i, "");
   const scheme = /^[a-z][a-z0-9+.-]*:\/\/(?:[^/]*@)?([^/:]*)(?::\d*)?(\/.*)?$/i;
   const short = /^(?:[^/@]*@)?([^/:]+):(.*)$/;
   // the short form with a port: [git@host:22]:path
   const port = /^\[(?:[^/\]]*@)?([^/:\]]+)(?::\d+)?\]:(.*)$/;
   const found = scheme.exec(url) ?? port.exec(url) ?? short.exec(url);
   const text = found ? `${found[1]}/${found[2] ?? ""}` : url;
-  return text
-    .replace(/\/{2,}/g, "/")
-    .replace(/\/+$/, "")
-    .replace(/\.git$/i, "")
-    .toLowerCase();
+  return (
+    text
+      .replace(/\/{2,}/g, "/")
+      // a host can end with the dot of the DNS root
+      .replace(/^([^/]*[^/.])\.(?=\/|$)/, "$1")
+      .replace(/\/+$/, "")
+      .replace(/\.git$/i, "")
+      .toLowerCase()
+  );
 }
 
 function hasGit(directory: string): boolean {

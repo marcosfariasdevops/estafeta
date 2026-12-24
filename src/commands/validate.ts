@@ -13,6 +13,7 @@ import {
   missingPaths,
   refuseSession,
 } from "../policy/privacy.ts";
+import { missingTools, toolInWorkspace } from "../policy/protected.ts";
 import { InputError, type Problem } from "../validation.ts";
 
 /** Checks the user's configuration and these contracts. */
@@ -21,7 +22,7 @@ export function validate(contracts: string[]): ValidationReport {
   const own = report("ESTAFETA_CONFIG", (entry) => {
     entry.file = configFile();
     config = loadConfig(entry.file);
-    entry.warnings = missingPaths(config);
+    entry.warnings = [...missingPaths(config), ...missingTools(config)];
     return [];
   });
   const files = [
@@ -90,6 +91,12 @@ function checkAgainst(
     try {
       const session = resolveProfile(config, name, kind);
       const refusal = repository && refuseSession(config, repository, session);
+      const tool = repository && toolInWorkspace(session, repository);
+      if (tool && (key === "profile" || name !== contract.profile))
+        problems.push({
+          key,
+          message: `${name} has ${tool} in the tools of its sandbox, and that is in or around the workspace, where an agent could have changed it`,
+        });
       // a contract without review_profile has only one name to correct
       if (refusal && (key === "profile" || name !== contract.profile))
         problems.push({ key, message: refusal.message });
@@ -111,6 +118,18 @@ function checkAgainst(
           warnings.push({
             key: "on_fail",
             message: `privacy rules forbid every fallback of ${name} here`,
+          });
+        else if (
+          repository &&
+          fallbacks.every(
+            (next) =>
+              refuseSession(config, repository, next) ||
+              toolInWorkspace(next, repository),
+          )
+        )
+          warnings.push({
+            key: "on_fail",
+            message: `privacy rules, or tools in or around the workspace, forbid every fallback of ${name} here`,
           });
       }
     } catch (error) {
