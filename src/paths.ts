@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -68,8 +69,11 @@ export function followLinks(
   };
   let at = "/";
   let links = 0;
+  let count = 0;
   follow(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
   for (let part = rest.pop(); part !== undefined; part = rest.pop()) {
+    // twice what a path can have; links can make it go on much longer
+    if (++count > 4096) return [...steps, "/"];
     if (part === "..") {
       ups--;
       at = dirname(at);
@@ -102,8 +106,7 @@ export function followLinks(
     } else if (entry === "unknown" || ++links > 40) {
       // Linux gives up after 40 links, but starts again in a directory that it
       // has open, so the end of a longer way is not known either
-      steps.add("/");
-      break;
+      return [...steps, "/"];
     } else {
       if (isAbsolute(entry.target)) at = "/";
       follow(entry.target);
@@ -121,10 +124,12 @@ export function followLinks(
 function readEntry(path: string, name: string): Entry {
   // too long for a name, while a path that is too long can exist
   if (Buffer.byteLength(name) > 255) return "missing";
+  // the links there lead each process to another place
+  if (path === "/proc") return "unknown";
   try {
-    const target = readlinkSync(path);
-    // a link in /proc can lead each process to another place
-    return path.startsWith("/proc/") ? "unknown" : { target };
+    const target = readlinkSync(path, "buffer");
+    // as text, another name would take the place of such a target
+    return isUtf8(target) ? { target: target.toString() } : "unknown";
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
     if (code === "ENOENT" || code === "ENOTDIR") return "missing";

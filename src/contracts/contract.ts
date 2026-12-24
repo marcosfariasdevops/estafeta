@@ -184,7 +184,6 @@ function findProtected(
 ): Problem[] {
   // a link in the path of the workspace does not matter
   const roots = followLinks(cwd);
-  const lost = cwd !== "/" && roots.includes("/");
   const hidden = roots.flatMap((root) =>
     deny.map((path) => resolve(root, path)),
   );
@@ -211,10 +210,20 @@ function findProtected(
   const problems: Problem[] = [];
   for (const [key, paths] of fields)
     for (const [i, path] of paths.entries()) {
-      const steps = followLinks(resolve(cwd, path), known);
+      const full = resolve(cwd, path);
+      const steps = followLinks(full, known);
+      const name = key === "read" && !read ? key : `${key}[${i}]`;
+      if (full !== "/" && steps.includes("/")) {
+        problems.push({
+          key: name,
+          message:
+            "has a link that leads to / or cannot be followed to its end; name other paths",
+        });
+        continue;
+      }
       // deny covers what lies below its own path, not what a link opens elsewhere
       const direct = new Set(roots.map((root) => resolve(root, path)));
-      const linked = lost || steps.some((step) => !direct.has(step));
+      const linked = steps.some((step) => !direct.has(step));
       for (const { places, visible, message, optional } of groups) {
         const within = places.filter((place) =>
           steps.some((step) => inside(step, place)),
@@ -230,7 +239,7 @@ function findProtected(
         const helps = !linked && !within.length;
         if (found.length)
           problems.push({
-            key: key === "read" && !read ? key : `${key}[${i}]`,
+            key: name,
             message: `${message(found.join(", "))}; ${helps ? "add it to deny or " : ""}name other paths`,
           });
       }
