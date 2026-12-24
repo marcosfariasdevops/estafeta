@@ -557,6 +557,13 @@ test("a rule for a submodule replaces the default without its git directory", ()
     refusal(rules("~/wt-whole", "~/wt-part"), "codex", third)?.rule,
     "default",
   );
+  // also after the submodule is gone, when git no longer names the superproject
+  rmSync(copy, { recursive: true });
+  assert.equal(refusal(rules("~/wt-part"), "codex", third)?.rule, "default");
+  assert.equal(
+    refusal(rules("~/wt-whole", "~/wt-part"), "codex", third),
+    undefined,
+  );
 });
 
 test("no path rule replaces the default when the main repository is unknown", () => {

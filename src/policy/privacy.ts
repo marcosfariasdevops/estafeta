@@ -116,6 +116,7 @@ function findMain(
   const bare = () => setting("--type=bool", "--get", "core.bare") === "true";
   // core.worktree can be out of date, or name any directory
   const isMain = (path: string) => {
+    if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return false;
     const { status, stdout } = git(path, "rev-parse", "--absolute-git-dir");
     return status === 0 && realpath(line(stdout)) === common;
   };

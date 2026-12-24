@@ -629,3 +629,45 @@ test("the login of every harness is a protected place", () => {
       }
   });
 });
+
+test("a path with too many links to follow is refused", () => {
+  withHome((root, home) => {
+    mkdirSync(join(home, ".ssh"));
+    mkdirSync(join(home, "repo"));
+    symlinkSync("../.ssh", join(home, "repo", "d0"));
+    for (let i = 1; i < 40; i++)
+      symlinkSync(`d${i - 1}`, join(home, "repo", `d${i}`));
+    // the kernel does not count this one again when it starts in the workspace
+    symlinkSync(home, join(root, "link"));
+    const cwd = join(root, "link", "repo");
+    const contract = { ...implement, cwd, read: ["src"] };
+    assert.deepEqual(problems(contract), []);
+    for (const key of ["read", "write"])
+      assert.ok(
+        problems({ ...contract, [key]: ["d39"] }).some((text) =>
+          text.startsWith(`${key}[0]: `),
+        ),
+        key,
+      );
+  });
+});
+
+test("very deep paths are checked in a short time", () => {
+  const paths = (name: string) =>
+    Array.from({ length: 30 }, (_, i) => `${name}${i}${"/x".repeat(2000)}`);
+  const start = performance.now();
+  const contract = { ...implement, read: paths("r"), write: paths("w") };
+  assert.deepEqual(problems({ ...contract, scratch: paths("s") }), []);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test("the advice names deny only where it helps", () => {
+  withHome((_, home) => {
+    mkdirSync(join(home, ".ssh"));
+    const deny = [".config/estafeta", ".local/state/estafeta"];
+    const at = { ...locate, cwd: home, deny };
+    refused(at, "read", /add it to deny or name other paths$/);
+    const inner = { ...at, read: ["src", ".ssh/x"], targets: ["src"] };
+    refused(inner, "read[1]", /\); name other paths$/);
+  });
+});

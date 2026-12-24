@@ -188,14 +188,14 @@ function findProtected(
     deny.map((path) => resolve(root, path)),
   );
   const own = (name: string) => (found: string) =>
-    `includes estafeta's own ${name} (${found}); add it to deny or name other paths`;
+    `includes estafeta's own ${name} (${found})`;
   const groups = [
     { places: followLinks(stateDir()), message: own("state") },
     { places: configPaths(), message: own("configuration") },
     {
       places: loginPaths(),
       message: (found: string) =>
-        `includes a place for logins or keys (${found}); add it to deny or name other paths`,
+        `includes a place for logins or keys (${found})`,
       // most of these are not there, and a missing one has nothing to read
       optional: true,
     },
@@ -214,17 +214,22 @@ function findProtected(
       const direct = new Set(roots.map((root) => resolve(root, path)));
       const linked = steps.some((step) => !direct.has(step));
       for (const { places, visible, message, optional } of groups) {
-        const holds = (place: string) =>
-          (linked || visible.includes(place)) &&
-          steps.some((step) => inside(place, step)) &&
-          (!optional || key !== "read" || existsSync(place));
-        const found = places.filter(
-          (place) => steps.some((step) => inside(step, place)) || holds(place),
+        const within = places.filter((place) =>
+          steps.some((step) => inside(step, place)),
         );
+        const below = places.filter(
+          (place) =>
+            !within.includes(place) &&
+            (linked || visible.includes(place)) &&
+            steps.some((step) => inside(place, step)) &&
+            (!optional || key !== "read" || existsSync(place)),
+        );
+        const found = [...within, ...below];
+        const helps = !linked && !within.length;
         if (found.length)
           problems.push({
             key: key === "read" && !read ? key : `${key}[${i}]`,
-            message: message(found.join(", ")),
+            message: `${message(found.join(", "))}; ${helps ? "add it to deny or " : ""}name other paths`,
           });
       }
     }

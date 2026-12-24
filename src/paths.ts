@@ -41,27 +41,34 @@ export function configPaths(): string[] {
 /**
  * This path and what it becomes each time that one more symlink in it, from the
  * left, is replaced by its target, up to the real path. As in the kernel, a
- * `..` after a link is the directory above the target of the link.
+ * `..` after a link is the directory above the target of the link. A path with
+ * too many links can lead anywhere, so it gets `/`, which holds everything.
  */
 export function followLinks(path: string): string[] {
   const steps = new Set([resolve(path)]);
   const parts = (text: string) => text.split("/").filter(Boolean);
   let rest = parts(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
   let at = "/";
-  // Linux gives up after 40 links; a link to itself could go on forever
+  // Linux gives up after 40 links, but starts again in a directory that it has
+  // open, so the end of a longer way is not known here
   for (let links = 0; rest.length; ) {
     const [part = "", ...others] = rest;
     rest = others;
     const next = join(at, part);
     const target = part === ".." ? undefined : readLink(next);
-    if (target === undefined) at = next;
+    // nothing below a missing directory can be a link
+    if (target === null && !rest.includes("..")) break;
+    if (typeof target !== "string") at = next;
     else {
-      if (++links > 40) break;
+      if (++links > 40) {
+        steps.add("/");
+        break;
+      }
       if (isAbsolute(target)) at = "/";
       rest = [...parts(target), ...rest];
     }
     // a path with a .. that is still to come could be read in two ways
-    if ((target !== undefined || part === "..") && !rest.includes(".."))
+    if ((typeof target === "string" || part === "..") && !rest.includes(".."))
       steps.add(join(at, ...rest));
   }
   try {
@@ -72,11 +79,13 @@ export function followLinks(path: string): string[] {
   return [...steps];
 }
 
-function readLink(path: string): string | undefined {
+/** The target of a link; undefined for anything else, and null when nothing is there. */
+function readLink(path: string): string | null | undefined {
   try {
     return readlinkSync(path);
-  } catch {
-    return undefined; // not a link, or it does not exist
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" || code === "ENOTDIR" ? null : undefined;
   }
 }
 
