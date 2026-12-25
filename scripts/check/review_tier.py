@@ -112,6 +112,8 @@ DEFAULT_LIGHT = [
     "fixtures/*",
     ".agent-delegate/*",
 ]
+# a renamed file counts with its old path too
+NAMES = " | .filename, (.previous_filename // empty)"
 VERDICT_RE = re.compile(
     r"^Verdict:\s*(approve|request changes)\b.*?\btier\s+(skip|light|standard|deep)\b.*?\bcommit\s+([0-9a-f]{7,40})\b",
     re.IGNORECASE,
@@ -211,7 +213,7 @@ def compute_pr(n: str, cfg: dict, root: Path, head: str | None = None) -> dict:
         run_gh("pr", "view", n, "--json", "baseRefName,headRefOid,author,reviews,labels")
     )
     head_sha = head or info["headRefOid"]
-    files_out = run_gh("api", f"repos/{{owner}}/{{repo}}/pulls/{n}/files", "--paginate", "--jq", ".[].filename")
+    files_out = run_gh("api", f"repos/{{owner}}/{{repo}}/pulls/{n}/files", "--paginate", "--jq", ".[]" + NAMES)
     files = [line for line in files_out.splitlines() if line.strip()]
     result = compute_files(files, cfg)
     author = (info.get("author") or {}).get("login", "")
@@ -233,7 +235,7 @@ def compute_pr(n: str, cfg: dict, root: Path, head: str | None = None) -> dict:
                 "api",
                 f"repos/{{owner}}/{{repo}}/compare/{commit}...{head_sha}",
                 "--jq",
-                ".files[].filename",
+                ".files[]" + NAMES,
             )
             delta = [line for line in cmp_out.splitlines() if line.strip()]
             delta_result = compute_files(delta, cfg)
@@ -321,7 +323,7 @@ def main() -> int:
         emit(result, args.json)
         return 0
     if args.source:
-        proc = subprocess.run(["git", "diff", "--name-only", args.source], capture_output=True, text=True)
+        proc = subprocess.run(["git", "diff", "--name-only", "--no-renames", args.source], capture_output=True, text=True)
         if proc.returncode != 0:
             print(f"review_tier: {proc.stderr.strip()}", file=sys.stderr)
             return 2
