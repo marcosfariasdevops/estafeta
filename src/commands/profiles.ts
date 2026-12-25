@@ -4,6 +4,7 @@ import type { ProfileEntry, ProfileList } from "../generated/schemas.ts";
 import { configFile } from "../paths.ts";
 import { findRepository, refuseSession } from "../policy/privacy.ts";
 import { oneLine } from "../validation.ts";
+import { formatTable } from "./table.ts";
 
 /** Lists the profiles of the user's configuration. Throws an InputError. */
 export function listProfiles(cwd = process.cwd()): ProfileList {
@@ -85,13 +86,5 @@ export function formatProfiles({ config, profiles }: ProfileList): string {
     ],
     ...rows,
   ];
-  const widths = (table[0] ?? []).map((_, i) =>
-    Math.max(...table.map((row) => row[i]?.length ?? 0)),
-  );
-  return table
-    .map((row) =>
-      `${row.map((cell, i) => cell.padEnd(widths[i] ?? 0)).join("  ")}`.trimEnd(),
-    )
-    .map((row) => `${row}\n`)
-    .join("");
+  return formatTable(table);
 }

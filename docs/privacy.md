@@ -1,6 +1,6 @@
 # Privacy: who may receive your code
 
-A harness sends the code it reads to the provider of its backend. Rules in your configuration say which providers may receive the code of which repositories. They hold for every session: the first one, a fallback and a review. Nothing runs a session yet: today `estafeta validate` and `estafeta profiles` apply the rules, and the executor (#13) will enforce them.
+A harness sends the code it reads to the provider of its backend. Rules in your configuration say which providers may receive the code of which repositories. They hold for every session: the first one, a fallback and a review. Nothing runs a session yet: today `estafeta validate` and `estafeta profiles` apply the rules. `Gate` in `src/executor/gate.ts` enforces them once the executor (#13) opens sessions.
 
 ```toml
 # ~/.config/estafeta/profiles.toml
@@ -23,7 +23,8 @@ deny = ["google"]
 - `remotes` are written as `host/path`, in any case; an ending `.git`, a final dot of the host and the prefix of a remote helper, as in `git::https://...`, are ignored. The host needs a dot or a `*`, because `acme/*` is most often a forgotten host. All remotes of the repository count, for fetching and for pushing, after the `insteadOf` rewrites of your git configuration.
 - The names of the providers are those of [ADR 0003](adr/0003-backends-and-billing.md#provider-names) and those of your backends. An unknown name in a rule is an error, because a typing error would let the code out. A backend with the provider `unknown` is refused wherever a rule applies.
 - A contract with `history = true` is judged as the whole repository, because its session can read the history of every directory. A rule for one directory then does not replace the default.
-- When git cannot read the repository, the run is refused.
+- **Each submodule and nested clone that a contract shows to the agent is judged too**, by its own paths and remotes, and one refusal is enough. Denied paths do not count, and neither do paths that git ignores and the contract does not name. The directories that a harness reads its configuration from, such as `.claude`, are never in the jail and do not count either. A bare repository in the workspace counts like a clone. With `history = true`, so does every repository in `.git`, such as the history of a submodule that is not checked out or was removed. A nested repository that git does not accept refuses the run, and is not taken for a part of the one above. `estafeta profiles` judges only the workspace.
+- When git cannot read one of these repositories, or a directory of the scope cannot be read, the run is refused. Put it in `deny` when the agent does not need it.
 
 In a run, a forbidden first or review profile will end it as `refused`, and a forbidden fallback will be skipped and recorded (#13). The error names the rule and the file. Neither a contract nor an MCP call can change a rule: they live only in your configuration.
 
@@ -37,4 +38,4 @@ In a run, a forbidden first or review profile will end it as `refused`, and a fo
 - A repository that is linked into the directory of a rule is not covered when you open it by its real path, and neither is a linked worktree made from it: git stores only the real path. Name the real path in the rule.
 - A linked worktree made from a submodule that itself lies in a linked worktree of its superproject knows the main superproject only through that submodule. When the directory of the submodule is gone or was moved, the rules for the main superproject no longer apply. The default still does, until rules cover the worktree and the old path of the submodule.
 - The `origin` of a local clone is a path. It is not followed to the rules of the repository that it was cloned from.
-- A submodule or a nested clone is judged as a repository of its own only when the executor asks for it (#13).
+- The workspace is searched once, before the first session. A repository that appears during the run is not judged.
