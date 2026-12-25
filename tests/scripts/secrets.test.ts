@@ -98,17 +98,41 @@ test("a key that a later commit removes is found", () => {
   assert.equal(scan(cwd, "HEAD~1..HEAD").status, 0);
 });
 
-test("a key that only a merge has is found", () => {
+test("a key that only a merge has is found, also in a binary file", () => {
+  for (const content of [
+    `side\n${keys.google}\n`,
+    Buffer.concat([Buffer.from([0, 255, 10]), Buffer.from(keys.google)]),
+  ]) {
+    const { cwd, git, commit } = repository();
+    git("checkout", "-qb", "side");
+    commit("side\n");
+    git("checkout", "-q", "main");
+    writeFileSync(join(cwd, "other"), "other\n");
+    git("add", "other");
+    git("commit", "-qm", "other");
+    git("merge", "-q", "--no-commit", "side");
+    commit(content, "merge");
+    assert.equal(scan(cwd).status, 1);
+  }
+});
+
+test("a key in a commit message is found", () => {
+  const { cwd, commit } = repository();
+  commit("clean\n", `fix: x\n\nused ${keys.github} for it`);
+  const { status, stderr } = scan(cwd);
+  assert.equal(status, 1);
+  assert.match(stderr, /possible secret in the message of [0-9a-f]{7,}/);
+  assert.ok(!stderr.includes(keys.github));
+});
+
+test("the colors of the user do not hide a key", () => {
   const { cwd, git, commit } = repository();
-  git("checkout", "-qb", "side");
-  commit("side\n");
-  git("checkout", "-q", "main");
-  writeFileSync(join(cwd, "other"), "other\n");
-  git("add", "other");
-  git("commit", "-qm", "other");
-  git("merge", "-q", "--no-commit", "side");
-  commit(`side\n${keys.google}\n`, "merge");
+  git("config", "color.ui", "always");
+  commit(`${keys.openai}\n`);
   assert.equal(scan(cwd).status, 1);
+  writeFileSync(join(cwd, "file"), `${keys.anthropic}\n`);
+  git("add", "file");
+  assert.equal(scan(cwd, "--staged").status, 1);
 });
 
 test("a key is found in a binary file, after plus signs and in a staged change", () => {
@@ -150,5 +174,6 @@ test("gitleaks reads the range too, and its answer counts", () => {
   mkdirSync(loud, { recursive: true });
   writeFileSync(join(loud, "gitleaks"), "#!/bin/sh\nexit 1\n");
   chmodSync(join(loud, "gitleaks"), 0o755);
-  assert.equal(scan(cwd, "base..HEAD", `${loud}:${plain}`).status, 1);
+  for (const target of ["base..HEAD", "--staged"])
+    assert.equal(scan(cwd, target, `${loud}:${plain}`).status, 1, target);
 });

@@ -19,7 +19,7 @@ sh scripts/check/gate.sh
 
 Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
 
-The secret scan reads every commit of the range, because a key that a later commit removes stays in the history. It looks for known key formats itself and runs gitleaks too when it is installed. CI installs the version that `ci.yml` pins, with its checksum. It names the commit and the file, never the key.
+The secret scan reads every commit of the range, because a key that a later commit removes stays in the history. It looks for known key formats itself and runs gitleaks too when it is installed. CI installs the version that `ci.yml` pins, with its checksum. It names the commit and the file, never the key. Commit messages count too. There is no way to accept a false alarm of the built-in patterns: change the text, or the pattern in `scripts/check/secrets.sh`. A merge counts with everything that it brings, so key-like text on `dev` would fail every branch that merges it.
 
 ## Stack gate
 
@@ -64,6 +64,11 @@ The gate posts a commit status `review` for the current head. A new push needs a
 
 ### What the gate does not protect against
 
-Both workflows run as the pull request has them, and the rulesets ask only for the names `check` and `review`. Someone who can push a branch to this repository can therefore change a workflow, or add one, that reports both as successful. The same person can also write the verdict, because the gate trusts reviews of the author and of collaborators. A pull request from a fork cannot: its token can only read.
+Both workflows run as the pull request has them, and the rulesets ask only for the names `check` and `review`, not for who reports them. A pull request can therefore change a workflow, or add one, so that it reports success for both:
 
-A `review` workflow that runs from the base branch (`pull_request_target`) would not close this. Any workflow of a branch can ask for `statuses: write` and set a status with the same name. So the gate protects against mistakes, not against someone with write access. Give that access only to people and agents that may merge, and read each change below `.github/` and `scripts/`; the tier for those is always deep. #54 is about who may give a verdict.
+- Someone who can push a branch to this repository can also set the status `review` directly, or write the verdict, because the gate trusts reviews of the author and of collaborators.
+- A pull request from a fork has a token that can only read. That does not stop it: GitHub reports each job under its name without any permission, so a job named `check` or `review` that does nothing should count. This follows from how the rulesets are set and was not tried with a fork.
+
+What holds is that someone with write access has to merge. Before that, read each change below `.github/` and `scripts/`, whose tier is always deep, and let the workflows of a new contributor run only after a look at them (the approval setting of Actions). `finish.sh` also asks the review gate again with the scripts of the local checkout, but it does not repeat `check`.
+
+A `review` workflow that runs from the base branch (`pull_request_target`) would not close this, because any other job can use the same name. So the gate protects against mistakes, not against someone who wants to get around it. #54 is about who may give a verdict.
