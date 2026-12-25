@@ -3,6 +3,8 @@
 # The commits are those that git says it pushes. The other checks read the files here, so they run only when
 # the checked-out commit is pushed. The full gate runs in CI; `git push --no-verify` skips this hook.
 set -eu
+# a script that pushes can have its stdout read, as milestone.sh has
+exec >&2
 zero=0000000000000000000000000000000000000000
 pushed=
 while read -r lref lsha rref _rest; do
@@ -20,13 +22,15 @@ here=
 set -- $pushed
 while [ $# -gt 0 ]; do
     if git rev-parse -q --verify "$base" >/dev/null 2>&1; then
+        # nothing new, as with a new milestone branch
+        if git merge-base --is-ancestor "$1" "$base"; then shift 2; continue; fi
         sh scripts/check/commits.sh "$base..$1" || exit 1
         sh scripts/check/secrets.sh "$base..$1" || exit 1
     fi
     if [ "$(git rev-parse "$1^{commit}")" = "$head" ]; then
         here=1
     else
-        echo "pre-push: ${2#refs/heads/} is not checked out here, so only its commits were checked; CI runs the rest" >&2
+        echo "pre-push: ${2#refs/heads/} is not checked out here, so only its commits were checked; CI runs the rest"
     fi
     shift 2
 done

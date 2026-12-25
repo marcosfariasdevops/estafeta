@@ -14,14 +14,26 @@ pr=${1:-}
 read_head() { gh pr view "$pr" --json headRefOid --jq .headRefOid; }
 said=
 waited=0
+unread=0
 last=
 while :; do
     head=$(read_head)
     # a push during the wait starts new checks
     [ "$head" = "$last" ] || waited=0
     last=$head
-    runs=$(gh api "repos/{owner}/{repo}/commits/$head/check-runs?filter=latest" --jq '{check_runs: (.check_runs | sort_by(.id) | group_by(.name) | map(last))}' 2>/dev/null || echo '{"check_runs":[]}')
-    status=$(gh api "repos/{owner}/{repo}/commits/$head/status" 2>/dev/null || echo '{"state":"pending","statuses":[]}')
+    # a failed call says nothing about the checks, and gh prints the body of an error too
+    if ! runs=$(gh api "repos/{owner}/{repo}/commits/$head/check-runs?filter=latest" --jq '{check_runs: (.check_runs | sort_by(.id) | group_by(.name) | map(last))}' 2>/dev/null) ||
+        ! status=$(gh api "repos/{owner}/{repo}/commits/$head/status" 2>/dev/null); then
+        if [ "$unread" -ge "$start_timeout" ]; then
+            echo "ci.sh: could not read the checks of #$pr for $unread s: see gh api rate_limit and githubstatus.com" >&2
+            exit 1
+        fi
+        sleep "$interval"
+        waited=$((waited + interval))
+        unread=$((unread + interval))
+        continue
+    fi
+    unread=0
     total=$(printf '%s' "$runs" | jq '.check_runs | length')
     stat_total=$(printf '%s' "$status" | jq '.statuses | length')
     pending_runs=$(printf '%s' "$runs" | jq '[.check_runs[] | select(.status != "completed")] | length')
@@ -31,10 +43,18 @@ while :; do
         break
     fi
     if [ "$((total + stat_total))" = 0 ] && [ "$waited" -ge "$start_timeout" ]; then
-        why="look at the Actions tab"
-        if [ "$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus)" = DIRTY ]; then
-            why="it has a conflict, and GitHub runs nothing until the base branch is merged into it"
-        fi
+        # GitHub works this out only when somebody asks, and says UNKNOWN until then
+        merge=UNKNOWN
+        for _ in 1 2 3; do
+            merge=$(gh pr view "$pr" --json mergeStateStatus --jq .mergeStateStatus) || merge=UNKNOWN
+            [ "$merge" = UNKNOWN ] || break
+            sleep 2
+        done
+        case $merge in
+            DIRTY) why="it has a conflict, and GitHub runs nothing until the base branch is merged into it" ;;
+            UNKNOWN) why="look at the Actions tab, and for a conflict with the base branch" ;;
+            *) why="look at the Actions tab" ;;
+        esac
         echo "ci.sh: no check has started for #$pr in $waited s: $why" >&2
         exit 1
     fi

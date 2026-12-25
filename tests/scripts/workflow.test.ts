@@ -51,9 +51,19 @@ function checkout(name = "work"): string {
   return cwd;
 }
 
+class InOrder {
+  answers: unknown[];
+  constructor(...answers: unknown[]) {
+    this.answers = answers;
+  }
+}
+/** `gh api` prints the body of an error too. */
+const httpError = { httpError: "Bad gateway" };
+
 /**
  * Runs a script with a fake `gh`. `answers` maps the start of a command to what
- * it prints; anything else fails. The calls come back too.
+ * it prints, or to several answers in order, the last one for good. Anything else
+ * fails, and so does an `httpError`. The calls come back too.
  */
 function run(
   cwd: string,
@@ -66,8 +76,11 @@ function run(
   mkdirSync(bin);
   const log = join(bin, "log");
   const cases = Object.entries(answers).map(([start, answer], i) => {
-    writeFileSync(join(bin, `${i}.json`), JSON.stringify(answer));
-    return `  "${start}"*) file=${i} ;;`;
+    const all = answer instanceof InOrder ? answer.answers : [answer];
+    all.forEach((one, at) => {
+      writeFileSync(join(bin, `${i}.${at}.json`), JSON.stringify(one));
+    });
+    return `  "${start}"*) id=${i} last=${all.length - 1} ;;`;
   });
   writeFileSync(
     join(bin, "gh"),
@@ -77,8 +90,13 @@ case "$*" in
 ${cases.join("\n")}
   *) exit 1 ;;
 esac
+n=$(cat "${bin}/$id.n" 2>/dev/null || echo 0)
+echo $((n + 1)) > "${bin}/$id.n"
+[ "$n" -le "$last" ] || n=$last
+file="${bin}/$id.$n.json"
+if grep -q '^{"httpError"' "$file"; then cat "$file"; exit 1; fi
 while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
-jq -r "\${2:-.}" "${bin}/$file.json"
+jq -r "\${2:-.}" "$file"
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);
@@ -95,6 +113,7 @@ jq -r "\${2:-.}" "${bin}/$file.json"
   );
   return {
     status,
+    stdout,
     output: `${stdout}${stderr}`,
     calls: existsSync(log) ? readFileSync(log, "utf8") : "",
   };
@@ -133,6 +152,10 @@ test("finish closes the milestone of a merged milestone branch", () => {
   assert.equal(open.status, 1);
   assert.match(open.output, /kept milestone 6: 2 open issues/);
   assert.doesNotMatch(open.calls, close);
+  const unread = finish({ ...answers("open", 0), [milestone]: httpError });
+  assert.equal(unread.status, 1);
+  assert.match(unread.output, /kept milestone 6: could not read it/);
+  assert.doesNotMatch(unread.calls, close);
   const other = finish({ "pr view 7": merged("fix/6-thing") });
   assert.equal(other.status, 0, other.output);
   assert.doesNotMatch(other.calls, /milestones/);
@@ -145,27 +168,37 @@ const completed = {
   status: "completed",
   conclusion: "success",
 };
+const readRuns = `api repos/{owner}/{repo}/commits/${head}/check-runs`;
+const readStatus = `api repos/{owner}/{repo}/commits/${head}/status`;
 /** Runs ci.sh against these checks, with short limits. */
-const ci = (runs: object[], statuses: object[], merge = "CLEAN") =>
+const ci = (
+  runs: object[],
+  statuses: object[],
+  merge: unknown = { mergeStateStatus: "CLEAN" },
+  more: Record<string, unknown> = {},
+) =>
   run(
     root,
     ["sh", resolve("scripts/dev/ci.sh"), "7"],
     {
       "pr view 7 --json headRefOid": { headRefOid: head },
-      "pr view 7 --json mergeStateStatus": { mergeStateStatus: merge },
-      [`api repos/{owner}/{repo}/commits/${head}/check-runs`]: checks(runs),
-      [`api repos/{owner}/{repo}/commits/${head}/status`]: {
-        state: statuses.length ? "success" : "pending",
-        statuses,
-      },
+      "pr view 7 --json mergeStateStatus": merge,
+      [readRuns]: checks(runs),
+      [readStatus]: { state: "pending", statuses },
+      ...more,
     },
     { CI_INTERVAL: "1", CI_START_TIMEOUT: "1", CI_TIMEOUT: "2" },
   );
 
 test("ci says why nothing runs instead of waiting for ever", () => {
-  const conflict = ci([], [], "DIRTY");
-  assert.equal(conflict.status, 1);
-  assert.match(conflict.output, /no check has started.*conflict/s);
+  const dirty = { mergeStateStatus: "DIRTY" };
+  // GitHub works it out only when somebody asks
+  const later = new InOrder({ mergeStateStatus: "UNKNOWN" }, dirty);
+  for (const merge of [dirty, later]) {
+    const conflict = ci([], [], merge);
+    assert.equal(conflict.status, 1);
+    assert.match(conflict.output, /no check has started.*conflict/s);
+  }
   const nothing = ci([], []);
   assert.equal(nothing.status, 1);
   assert.match(nothing.output, /no check has started/);
@@ -185,6 +218,19 @@ test("ci passes with checks that ended, with and without a status", () => {
   assert.equal(ci([{ ...completed, conclusion: "failure" }], []).status, 1);
 });
 
+test("ci does not take an answer that failed for one without checks", () => {
+  const broken = { context: "x", state: "failure" };
+  const flaky = ci([completed], [], undefined, {
+    [readStatus]: new InOrder(httpError, { statuses: [broken] }),
+  });
+  assert.equal(flaky.status, 1);
+  assert.match(flaky.output, /FAIL x/);
+  const down = ci([], [], undefined, { [readRuns]: httpError });
+  assert.equal(down.status, 1);
+  assert.match(down.output, /could not read the checks/);
+  assert.doesNotMatch(down.output, /no check has started/);
+});
+
 test("the link check works below a directory with a skipped name", () => {
   const cwd = checkout("build");
   const check = () => run(cwd, ["python3", "-B", "scripts/check/docs.py"]);
@@ -200,7 +246,10 @@ test("the link check works below a directory with a skipped name", () => {
 
 /** A push of these refs. The stack gate only leaves a mark. */
 function push(cwd: string, ...refs: string[]) {
-  writeFileSync(join(cwd, "scripts/check/stack.sh"), "echo stack gate ran\n");
+  writeFileSync(
+    join(cwd, "scripts/check/stack.sh"),
+    "#!/bin/sh\necho stack gate ran\n",
+  );
   const none = "0".repeat(40);
   const input = refs
     .map(
@@ -249,4 +298,34 @@ test("pre-push has nothing to check when a branch is deleted", () => {
     input,
   );
   assert.deepEqual([status, output], [0, ""]);
+});
+
+test("a new milestone branch is pushed without the gate in its name", () => {
+  const cwd = checkout();
+  writeFileSync(join(cwd, "scripts/check/standard.py"), "");
+  writeFileSync(
+    join(cwd, "scripts/check/stack.sh"),
+    "#!/bin/sh\necho stack gate ran\n",
+  );
+  git(cwd, "config", "core.hooksPath", "scripts/hooks");
+  const start = () =>
+    run(cwd, ["sh", "-c", "sh scripts/dev/milestone.sh start 6 2>/dev/null"], {
+      [milestone]: { state: "open", title: "Telemetry" },
+    });
+  const { status, output } = start();
+  assert.deepEqual([status, output], [0, "milestone/6-telemetry\n"]);
+  assert.ok(git(cwd, "ls-remote", "--heads", "origin", output.trim()));
+});
+
+test("pre-push writes nothing to stdout, and skips commits that are on the base", () => {
+  const cwd = checkout();
+  writeFileSync(join(cwd, "scripts/check/standard.py"), "");
+  const same = push(cwd, "dev");
+  assert.deepEqual([same.status, same.output], [0, ""]);
+  git(cwd, "checkout", "-qb", "new");
+  git(cwd, "commit", "-q", "--allow-empty", "-m", "fix: new (#1)");
+  const own = push(cwd, "new");
+  assert.equal(own.status, 0, own.output);
+  assert.match(own.output, /stack gate ran/);
+  assert.equal(own.stdout, "");
 });
