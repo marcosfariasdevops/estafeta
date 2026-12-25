@@ -265,6 +265,20 @@ test("a nested repository that git does not accept is not taken for its parent",
   assert.throws(() => found({}, cwd), /half\/sub.*deny/);
 });
 
+test("source directories with the names of a repository are no repository", () => {
+  const cwd = create(join(dir, "names"));
+  for (const name of ["objects", "refs", "api"])
+    mkdirSync(join(cwd, "src", name), { recursive: true });
+  mkdirSync(join(cwd, "files"));
+  for (const name of ["objects", "refs"])
+    writeFileSync(join(cwd, "files", name), "");
+  for (const read of [["."], ["src/api"], ["files/refs"]])
+    assert.equal(found({ read }, cwd).length, 1, read[0]);
+  assert.equal(found({ history: true }, cwd).length, 1);
+  // a path below a file is not there
+  assert.equal(found({ read: ["files/refs/x"] }, cwd).length, 1);
+});
+
 test("a path inside a bare repository belongs to it", () => {
   assert.deepEqual(found({ read: ["bare.git/objects"] }), [".", "bare.git"]);
   assert.deepEqual(found({ read: ["src"], write: ["bare.git/refs/x"] }), [

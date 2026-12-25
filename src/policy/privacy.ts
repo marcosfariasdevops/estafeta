@@ -418,22 +418,35 @@ function checkNearest(cwd: string): void {
 /**
  * Whether a directory is the top of a working tree or a bare repository. One
  * without HEAD has its objects still, and git then says that it is broken.
+ * Source code can have directories with the names `objects` and `refs` too.
  */
 export function isRepository(path: string): boolean {
+  const has = (...names: string[]) => exists(join(path, ...names));
   return (
     ownGit(path) !== undefined ||
-    ["objects", "refs"].every(
-      (name) =>
-        lstatSync(join(path, name), { throwIfNoEntry: false }) !== undefined,
-    )
+    (has("objects") &&
+      has("refs") &&
+      (has("HEAD") || has("objects", "info") || has("objects", "pack")))
   );
+}
+
+/** Whether something is there, also a link to nowhere. Nothing is below a file. */
+export function exists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw error;
+  }
 }
 
 /** The .git of a directory. For git, an empty one is not there. */
 function ownGit(path: string): string | undefined {
   const own = join(path, ".git");
-  const stat = lstatSync(own, { throwIfNoEntry: false });
-  return stat && (!stat.isDirectory() || !isEmpty(own)) ? own : undefined;
+  if (!exists(own)) return undefined;
+  return lstatSync(own).isDirectory() && isEmpty(own) ? undefined : own;
 }
 
 /** One that cannot be read is for git to judge. */

@@ -8,6 +8,7 @@ import type {
 } from "../contracts/contract.ts";
 import type { Config } from "../generated/schemas.ts";
 import {
+  exists,
   findRepository,
   git,
   isRepository,
@@ -226,14 +227,3 @@ const wayOut = (history: boolean) =>
 
 const withWayOut = (error: unknown, history: boolean) =>
   new Error(`${(error as Error).message}; ${wayOut(history)}`);
-
-function exists(path: string): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch (error) {
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "ENOENT" || code === "ENOTDIR") return false;
-    throw error;
-  }
-}
