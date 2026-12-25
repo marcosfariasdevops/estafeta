@@ -142,6 +142,16 @@ Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/stat
 
 `src/telemetry/` has the recorder that writes these lines, the reader, and `summarize`, which builds the run summary ([`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json)) from them. A summary can therefore be built again from its trace. A time or a cost that nobody knows is `null` there. The costs come from the price table ([pricing.md](pricing.md)), and missing token counts can be estimated ([estimation.md](estimation.md)). In the summary of an interrupted run, all times and tokens are unknown. So are the retries, fallbacks, timeouts and observations, which only the `run` span holds, and the review outcome is absent. Rounds, tools, rate limits and exit codes count what was seen.
 
+`SessionUsage` in `src/executor/usage.ts` ends the turns of a session with what the harness said about them:
+
+- It turns the fields of each harness into the counts of ADR 0004. The total that the harness sends checks them: when the parts are more than the total, the fields mean something else than they did, and the numbers are left out. When they are less, the counts are lower bounds. Zeros mean that the harness does not know.
+- `model_usage` of Codex and Claude Code becomes one `model_call` per model, each at its own price. It has the hidden calls of Claude Code and the real numbers of a cancelled turn.
+- `SessionLog` reads the calls of DeepSeek Harness, and those of its subagents, from its session log. A log with another version or a broken one leaves the counts unknown.
+- The cost that the agent reports is the sum of the session, so each turn gets the difference.
+- What is still missing is estimated.
+
+Nothing calls it before the executor (#13).
+
 ## Glossary
 
 ### Work

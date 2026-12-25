@@ -134,7 +134,7 @@ The copy of the login is enough: no harness needed other files, and the host's l
 | --- | --- | --- | --- | --- | --- |
 | Usage fields | input, output, cache read, reasoning, total | input, output, cache read, cache write, reasoning, total | input, output, cache read, cache write, total | input, output, cache read, cache write, reasoning, total | context size only; tokens are in its session log |
 | Input includes cache | no | no | no | no | no |
-| Output includes reasoning | **no** | yes | no reasoning count | yes | not known |
+| Output includes reasoning | **no** | yes | no reasoning count | yes | yes, over Chat Completions |
 | Usage per model | no | yes, in `_meta.quota.model_usage` | yes, and it lists a hidden `haiku` call that the total leaves out | no | yes, in the session log |
 | Cost | `0` | none | a price in USD, although the plan is flat | none | none |
 | Plan usage | none | `quota/status_update`: percent used per window | `quota/status_update`: percent used per window | none | none |
@@ -151,6 +151,18 @@ The copy of the login is enough: no harness needed other files, and the host's l
 - Tool calls have an id, a kind and a first event, and a final status in every run but one kind: when Codex ends the turn on a refused edit, the call stays `in_progress`. The end of the turn must close open calls. Claude Code and OpenCode also send `pending` first; Antigravity uses `pending` for the wait on a permission.
 - The plan percentage has a resolution of about 1 %, too coarse for one small run.
 - No rate limit occurred, so its shape is not known.
+
+### Session log of DeepSeek Harness
+
+Recorded for #101 with 0.3.0-rc.4 against a fake model, without a login ([spikes/dsh-session-log](../../spikes/dsh-session-log/README.md)). A log from a real provider was not compared.
+
+- Each write is a zstd frame of its own. `zstdDecompressSync` of Node 24.22.3 reads all the frames of a buffer, and that of Node 22.24.0 only the first one.
+- An `assistant/message` has the model, the usage of its request and the time at which the answer was complete. `step/end` comes after the tools of the step, so it is not the end of the model call.
+- The input leaves out the cache. The output includes the reasoning, and no field says how much of it that is, although the provider sent it.
+- A cancelled request has no usage.
+- A subagent has a log of its own, with the id of its parent in `parentSession`. The log of the parent does not have its tokens.
+- One ACP prompt can hold more than one turn of the harness: when a subagent finishes, the parent gets a turn of its own before the prompt is answered.
+- By its own documentation (not seen here): a request that failed is an `assistant/attempt`, a compaction has its usage in `compaction/summary`, and a log can start with a copy of its parent that ends with `session/end-seed`.
 
 ### Timings
 
