@@ -161,10 +161,12 @@ state=$(printf '%s' "$json" | jq -r .state)
 base=$(printf '%s' "$json" | jq -r .baseRefName)
 head=$(printf '%s' "$json" | jq -r .headRefOid)
 head_branch=$(printf '%s' "$json" | jq -r .headRefName)
+# the milestone that this pull request brings into the integration branch
+m=
+[ "$base" != "$integration" ] || m=$(printf '%s' "$head_branch" | sed -n 's|^milestone/\([0-9][0-9]*\)-.*|\1|p')
 
 if [ "$state" = OPEN ]; then
-    m=$(printf '%s' "$head_branch" | sed -n 's|^milestone/\([0-9][0-9]*\)-.*|\1|p')
-    if [ -n "$m" ] && [ "$base" = "$integration" ]; then
+    if [ -n "$m" ]; then
         open=$(gh api "repos/{owner}/{repo}/milestones/$m" --jq '.open_issues // empty') || open=
         case $open in
             '' | *[!0-9]*) echo "finish.sh: could not read milestone $m; not merging" >&2; exit 1 ;;
@@ -259,4 +261,20 @@ for issue in $(printf '%s\n' "$issues" | sort -u); do
         echo "finish.sh: closed #$issue"
     fi
 done
+if [ -n "$m" ]; then
+    milestone=$(gh api "repos/{owner}/{repo}/milestones/$m") || milestone='{}'
+    open=$(printf '%s' "$milestone" | jq -r .open_issues)
+    case $(printf '%s' "$milestone" | jq -r .state) in
+        closed) ;;
+        open)
+            if [ "$open" = 0 ]; then
+                gh api -X PATCH "repos/{owner}/{repo}/milestones/$m" -f state=closed >/dev/null
+                echo "finish.sh: closed milestone $m"
+            else
+                keep "milestone $m: $open open issues"
+            fi
+            ;;
+        *) keep "milestone $m: could not read it" ;;
+    esac
+fi
 [ -z "$kept" ] || exit 1
