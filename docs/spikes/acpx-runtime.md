@@ -81,6 +81,7 @@ No tested harness used these operations, although acpx offered them. With both s
 | --- | --- |
 | Usage of the final response | in `onAcpMessage` and in `getStatus().usage.perRequest`. The turn result also has it for Codex and Claude Code, in `_meta.quota.token_count`, and per model in `_meta.quota.model_usage`; not for the others |
 | Second turn in a session | each turn reports its own usage, not the session's sum |
+| Cost in `usage_update` (Claude Code) | the sum of the session: 0.00133 after the first turn and 0.00160 after the second |
 | `getStatus().usage.cumulative` | **the last turn, not the sum**, despite its name |
 | Usage after a cancel | Antigravity: real. Claude Code: zeros in the usage and in `token_count`, but the real tokens in `_meta.quota.model_usage`. Codex: `token_count` is `null`. The others: none |
 | DeepSeek Harness | context size only; tokens are in its session log |
