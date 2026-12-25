@@ -1,21 +1,36 @@
 #!/bin/sh
 # Runs the fast checks before a push so CI does not spend a run on a header, doc link, lint or standard drift.
-# The full gate runs in CI; `git push --no-verify` skips this hook.
+# The commits are those that git says it pushes. The other checks read the files here, so they run only when
+# the checked-out commit is pushed. The full gate runs in CI; `git push --no-verify` skips this hook.
 set -eu
 zero=0000000000000000000000000000000000000000
-branch=
-while read -r lref lsha _rest; do
-    case $lref in refs/heads/*) [ "$lsha" = "$zero" ] || branch=1 ;; esac
+pushed=
+while read -r lref lsha rref _rest; do
+    # the source can be any commit, such as HEAD or a tag
+    case $rref in refs/heads/*) [ "$lsha" = "$zero" ] || pushed="$pushed $lsha $lref" ;; esac
 done
-[ -n "$branch" ] || exit 0
+[ -n "$pushed" ] || exit 0
 top=$(git rev-parse --show-toplevel)
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
 cd "$top"
 base=${PUSH_BASE:-origin/dev}
-if git rev-parse -q --verify "$base" >/dev/null 2>&1; then
-    sh scripts/check/commits.sh "$base..HEAD" || exit 1
-    sh scripts/check/secrets.sh "$base..HEAD" || exit 1
-fi
+head=$(git rev-parse HEAD)
+here=
+# shellcheck disable=SC2086 # a name of a ref has no space
+set -- $pushed
+while [ $# -gt 0 ]; do
+    if git rev-parse -q --verify "$base" >/dev/null 2>&1; then
+        sh scripts/check/commits.sh "$base..$1" || exit 1
+        sh scripts/check/secrets.sh "$base..$1" || exit 1
+    fi
+    if [ "$(git rev-parse "$1^{commit}")" = "$head" ]; then
+        here=1
+    else
+        echo "pre-push: ${2#refs/heads/} is not checked out here, so only its commits were checked; CI runs the rest" >&2
+    fi
+    shift 2
+done
+[ -n "$here" ] || exit 0
 python3 scripts/check/docs.py || exit 1
 sh scripts/check/lint.sh || exit 1
 python3 scripts/check/standard.py || exit 1

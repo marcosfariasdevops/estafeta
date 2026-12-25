@@ -17,7 +17,7 @@ python3 scripts/check/standard.py
 sh scripts/check/gate.sh
 ```
 
-Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
+Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The commits that are checked are those that git pushes. The checks that read the files run only when the checked-out commit is among them. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
 
 ## Stack gate
 
@@ -38,7 +38,7 @@ A test that waits for more than a minute fails (`--test-timeout` in `package.jso
 
 The package depends on itself through `link:`, so `pnpm exec estafeta` runs the built CLI from the checkout.
 
-CI runs the gate on the lowest Node version that `package.json` accepts. `.github/workflows/ci.yml` and this file are listed in `own` in `.standard.toml`, so repo-standard no longer updates them; port its changes by hand.
+CI runs the gate on the lowest Node version that `package.json` accepts. The files listed in `own` in `.standard.toml`, such as `.github/workflows/ci.yml` and this one, get no updates from repo-standard; port its changes by hand.
 
 ## Hostile-workspace suite
 
