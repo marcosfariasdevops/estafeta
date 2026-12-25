@@ -24,7 +24,7 @@ A run is a tree of spans.
 | `run` | none | One contract execution, from accepted to final status | `invoke_agent` |
 | `jail_start` | `run` or `round` | Starting ai-jail until the entry process inside it answers | none |
 | `adapter_start` | `run` or `round` | Starting the ACP adapter until `initialize` returns | none |
-| `session_open` | `run` or `round` | Opening the ACP session, including model and effort options | none |
+| `session_open` | `run` or `round` | Opening the ACP session, including model and effort options. A session that estafeta refused to open is one too, without duration and with the reason as its error code (#100) | none |
 | `round` | `run` | One pass of the contract loop: an attempt, a fix or a review | none |
 | `turn` | `round` | One ACP prompt turn; it may hold several model calls | `invoke_agent` |
 | `model_call` | `turn` | One model request; only when the adapter exposes its boundaries | `chat` |

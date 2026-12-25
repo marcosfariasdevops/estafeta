@@ -122,6 +122,29 @@ test("validate refuses tools that lie in the workspace", () => {
       assert.equal(status, 2, `${path} in ${cwd}`);
       assert.match(stderr, /: profile: .*tools.*workspace/);
     }
+  // and one in the main repository of a worktree in the workspace
+  const nested = join(dir, "nested");
+  mkdirSync(nested);
+  for (const [cwd, ...args] of [
+    [nested, "init", "-q"],
+    [
+      root,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@e",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "x",
+    ],
+    [root, "worktree", "add", "-q", join(nested, "tree")],
+  ] as [string, ...string[]][])
+    assert.equal(spawnSync("git", args, { cwd }).status, 0);
+  const through = run("~/toolshop/bin", "nested");
+  assert.equal(through.status, 2);
+  assert.match(through.stderr, /: profile: .*tools.*nested\/tree/);
   mkdirSync(join(root, "deep", "tools"), { recursive: true });
   assert.equal(run("~/toolshop/deep/tools", "toolshop").status, 2);
   const inner = join(dir, "shops", "inner");
