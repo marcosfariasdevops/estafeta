@@ -2,12 +2,15 @@ import {
   closeSync,
   constants,
   fstatSync,
+  opendirSync,
   openSync,
-  readdirSync,
   readFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import {
+  setImmediate as rest,
+  setTimeout as sleep,
+} from "node:timers/promises";
 import { constants as zstd, zstdDecompressSync } from "node:zlib";
 import type { SpanStatus } from "../generated/schemas.ts";
 
@@ -35,8 +38,34 @@ interface Log {
 
 /** The only version whose fields are known (docs/spikes/acpx-ai-jail.md). */
 const file = "session.v4.jsonl.zstd";
-/** The largest log that is read, in bytes, packed or not. */
-const maxSize = 2 ** 28;
+/** The largest line that is parsed, in characters: nothing can interrupt that. */
+const maxLine = 2 ** 23;
+
+/**
+ * What one read may use, for all the logs together. The agent can write these
+ * files, and a few bytes can unpack to a lot.
+ */
+class Budget {
+  /** Unpacked, and 1 KiB more for each frame, because an empty one takes time too. */
+  bytes = 2 ** 26;
+  entries = 1000;
+  lines = 2 ** 20;
+  calls = 10_000;
+  /** Whether something was left out. */
+  lost = false;
+  #busySince = performance.now();
+
+  /** Whether to call `pause`, which would cost too much for every line. */
+  get busy(): boolean {
+    return performance.now() - this.#busySince > 20;
+  }
+
+  /** Lets timers and signals have their turn. */
+  async pause(): Promise<void> {
+    await rest();
+    this.#busySince = performance.now();
+  }
+}
 
 /**
  * Reads the model calls of a session of DeepSeek Harness from its log, the only
@@ -72,10 +101,10 @@ export class SessionLog {
    */
   async next(): Promise<LoggedCall[]> {
     const until = performance.now() + this.#patience;
-    let logs = this.#read();
+    let logs = await this.#read();
     while (!this.#settled(logs) && performance.now() < until) {
       await sleep(50);
-      logs = this.#read();
+      logs = await this.#read();
     }
     this.#turns = this.#own(logs)?.turns ?? this.#turns;
     return logs.flatMap(({ id, calls, open }) => {
@@ -95,15 +124,15 @@ export class SessionLog {
   }
 
   /** The logs of this session and of what descends from it. */
-  #read(): Log[] {
+  async #read(): Promise<Log[]> {
     const logs = new Map<unknown, Log>();
-    let unreadable = false;
-    for (const workspace of directories(this.#directory))
-      for (const session of directories(workspace)) {
-        const text = readLog(join(session, file));
-        const log = text ? parseLog(text) : undefined;
+    const budget = new Budget();
+    for (const workspace of directories(this.#directory, budget))
+      for (const session of directories(workspace, budget)) {
+        const text = await readLog(join(session, file), budget);
+        const log = text ? await parseLog(text, budget) : undefined;
         if (log) logs.set(log.id, log);
-        else if (text === undefined) unreadable = true;
+        else if (text !== "") budget.lost = true;
       }
     if (!logs.has(this.#session)) return [];
     const ours = [...logs.values()].filter((log) => {
@@ -119,23 +148,41 @@ export class SessionLog {
     // it can be a subagent, so the total is not known
     const open: LoggedCall = { status: "cancelled" };
     const lost = { id: undefined, parent: undefined, calls: [], open };
-    return unreadable ? [...ours, { ...lost, turns: 0, running: false }] : ours;
+    return budget.lost
+      ? [...ours, { ...lost, turns: 0, running: false }]
+      : ours;
   }
 }
 
 /** The directories in this one, without following a link. */
-function directories(path: string): string[] {
+function directories(path: string, budget: Budget): string[] {
+  const found: string[] = [];
   try {
-    return readdirSync(path, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map(({ name }) => join(path, name));
+    const directory = opendirSync(path);
+    try {
+      for (;;) {
+        const entry = directory.readSync();
+        if (!entry) break;
+        if (budget.entries-- <= 0) {
+          budget.lost = true;
+          break;
+        }
+        if (entry.isDirectory()) found.push(join(path, entry.name));
+      }
+    } finally {
+      directory.closeSync();
+    }
   } catch {
-    return [];
+    // what is not there has no logs
   }
+  return found.sort();
 }
 
 /** The text of a log, "" when there is none and undefined when it cannot be read. */
-function readLog(path: string): string | undefined {
+async function readLog(
+  path: string,
+  budget: Budget,
+): Promise<string | undefined> {
   let fd: number;
   try {
     // the harness can put a link or a pipe there
@@ -146,9 +193,11 @@ function readLog(path: string): string | undefined {
   }
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > maxSize) return undefined;
-    return unpack(readFileSync(fd));
+    if (!stat.isFile() || stat.size > budget.bytes) return undefined;
+    return await unpack(readFileSync(fd), budget);
   } catch {
+    // nobody knows how much it had unpacked
+    budget.bytes = 0;
     return undefined;
   } finally {
     closeSync(fd);
@@ -156,28 +205,46 @@ function readLog(path: string): string | undefined {
 }
 
 /** Each write of the harness is a frame of its own, and the last one can be incomplete. */
-function unpack(packed: Buffer): string {
+async function unpack(packed: Buffer, budget: Budget): Promise<string> {
   const parts: Buffer[] = [];
   let rest = packed;
-  let size = 0;
   while (rest.length) {
     // Node 22 stops after the first frame, and Node 24 reads them all
     const { buffer, engine } = zstdDecompressSync(rest, {
       info: true,
       finishFlush: zstd.ZSTD_e_flush,
-      maxOutputLength: Math.max(maxSize - size, 1),
+      maxOutputLength: budget.bytes + 1,
     }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
     parts.push(buffer);
-    size += buffer.length;
+    budget.bytes -= buffer.length + 1024;
+    if (budget.bytes < 0) throw new Error("more than the limit");
     if (!engine.bytesWritten) break;
     rest = rest.subarray(engine.bytesWritten);
+    if (budget.busy) await budget.pause();
   }
   return Buffer.concat(parts).toString();
 }
 
-function parseLog(text: string): Log | undefined {
-  const [first, ...events] = text.split("\n").map(parse);
-  if (first?.type !== "session" || first.version !== 4) return undefined;
+/** The lines of a text, one at a time. */
+function* linesOf(text: string): Generator<string> {
+  for (let start = 0; start < text.length; ) {
+    const end = text.indexOf("\n", start);
+    const line = text.slice(start, end < 0 ? text.length : end);
+    start += line.length + 1;
+    yield line;
+  }
+}
+
+/** Undefined when it is not a log that is known, or too much. */
+async function parseLog(
+  text: string,
+  budget: Budget,
+): Promise<Log | undefined> {
+  const lines = linesOf(text);
+  const head = lines.next().value ?? "";
+  if (head.length > maxLine) return undefined;
+  const first = parse(head);
+  if (first.type !== "session" || first.version !== 4) return undefined;
   const log: Log = {
     id: first.id,
     parent: first.parentSession,
@@ -188,7 +255,17 @@ function parseLog(text: string): Log | undefined {
   /** Since when a request can have run, and whether nothing came of it yet. */
   let step: { start: unknown; waiting: boolean } | undefined;
   let compaction: { start: unknown } | undefined;
-  for (const { type, time, data: value } of events) {
+  /** The model that is asked, which a request that failed does not name. */
+  let model: unknown;
+  for (const line of lines) {
+    if (budget.busy) await budget.pause();
+    const tooMuch =
+      line.length > maxLine ||
+      budget.lines-- <= 0 ||
+      budget.calls < log.calls.length;
+    if (tooMuch) return undefined;
+    if (!line) continue;
+    const { type, time, data: value } = parse(line);
     const data = object(value);
     switch (type) {
       case "turn/start":
@@ -203,10 +280,13 @@ function parseLog(text: string): Log | undefined {
       case "llm/retry-started":
         step = { start: time, waiting: true };
         break;
+      case "request/header":
+        model = object(object(data.header).config).model;
+        break;
       case "assistant/message":
       case "assistant/attempt":
         log.calls.push({
-          model: object(object(data.message).source).model,
+          model: object(object(data.message).source).model ?? model,
           usage: data.usage ?? streamUsage(data.stream),
           start: step ? step.start : time,
           end: time,
@@ -255,6 +335,7 @@ function parseLog(text: string): Log | undefined {
         compaction = undefined;
     }
   }
+  budget.calls -= log.calls.length;
   const open = step?.waiting ? step : compaction;
   if (open) log.open = { start: open.start, status: "cancelled" };
   return log;

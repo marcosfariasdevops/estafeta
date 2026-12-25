@@ -1,5 +1,5 @@
 // Records the session logs of DeepSeek Harness against a fake model on this machine: no login and no network.
-// Usage: node record.mjs <directory with node_modules/@deepseek-ai/dsh>
+// Usage: node record.mjs <directory with node_modules/@deepseek-ai/dsh> [<scenario>...]
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -41,9 +41,17 @@ const scenarios = {
       await prompt("again");
     },
   },
+  retry: {
+    answer: (n) =>
+      n === 0 ? { tool: ["bash", "{broken"], usage: usage(1000, 50, 300, 20) } // the harness asks again
+      : { text: "ready", usage: usage(1100, 10, 1000, 4) },
+    client: ({ prompt }) => prompt("say ready"),
+  },
 };
 
+const chosen = process.argv.slice(3);
 for (const [name, { answer, client }] of Object.entries(scenarios)) {
+  if (chosen.length && !chosen.includes(name)) continue;
   let requests = 0;
   const server = http.createServer((request, response) => {
     request.resume().on("end", async () => {
@@ -54,7 +62,7 @@ for (const [name, { answer, client }] of Object.entries(scenarios)) {
       const delta = (delta, finish_reason = null) => send({ choices: [{ index: 0, delta, finish_reason }] });
       response.writeHead(200, { "content-type": "text/event-stream" });
       delta({ role: "assistant", reasoning_content: "thinking" });
-      if (tool) delta({ tool_calls: [{ index: 0, id: `call${n}`, type: "function", function: { name: tool[0], arguments: JSON.stringify(tool[1]) } }] });
+      if (tool) delta({ tool_calls: [{ index: 0, id: `call${n}`, type: "function", function: { name: tool[0], arguments: typeof tool[1] === "string" ? tool[1] : JSON.stringify(tool[1]) } }] });
       else delta({ content: text });
       if (hang) return;
       delta({}, tool ? "tool_calls" : "stop");

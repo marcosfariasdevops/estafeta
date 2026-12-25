@@ -168,6 +168,23 @@ test("a retry, a compaction and a call that was cut are calls too", async () => 
   assert.equal(others.length, 0);
 });
 
+test("a request that failed has the model that was asked", async () => {
+  const lines = sample("retry");
+  const { directory } = sessions(lines);
+  const calls = await new SessionLog(directory, idOf(lines)).next();
+  assert.deepEqual(
+    calls.map(({ model, status, usage }) => [
+      model,
+      status,
+      (usage as { inputTokens: number }).inputTokens,
+    ]),
+    [
+      ["deepseek-v4.1-flash", "error", 700],
+      ["deepseek-v4.1-flash", "ok", 100],
+    ],
+  );
+});
+
 test("a call that is still open comes back with its tokens", async () => {
   const lines = [header("a"), line("step/start", 1)];
   const { directory, write } = sessions(lines);
@@ -224,12 +241,92 @@ test("nothing that a hostile harness left there breaks the reader", async () => 
   assert.deepEqual(await none.next(), []);
 });
 
+/** Reads session "a" next to another log with this text, and says what a lost log leaves. */
+async function readNextTo(text: string | Buffer): Promise<boolean> {
+  const { directory } = sessions([
+    header("a"),
+    line("step/start", 1),
+    message(2),
+    line("step/end", 3),
+  ]);
+  const place = join(directory, "--workspace--", "z");
+  mkdirSync(place);
+  writeFileSync(join(place, "session.v4.jsonl.zstd"), zstdCompressSync(text));
+  const log = new SessionLog(directory, "a", { patience: 0 });
+  const [first, lost] = await log.next();
+  assert.deepEqual(first?.usage, usage);
+  assert.equal(lost?.usage, undefined);
+  return lost !== undefined;
+}
+
+test("a small log that unpacks to a lot does not hold up the program", async () => {
+  const child = header("z", { parentSession: "a" });
+  const hostile: [string, string | Buffer][] = [
+    ["empty lines", Buffer.alloc(2 ** 24, "\n")],
+    ["empty lines after a header", `${child}\n${"\n".repeat(2 ** 24)}`],
+    ["one long line", `${child}\n[${"[],".repeat(2 ** 23)}0]`],
+    [
+      "many calls",
+      `${child}\n${'{"type":"assistant/message"}\n'.repeat(2 ** 20)}`,
+    ],
+    ["far too much", Buffer.alloc(2 ** 28)],
+  ];
+  for (const [name, text] of hostile) {
+    let last = performance.now();
+    let longest = 0;
+    const timer = setInterval(() => {
+      longest = Math.max(longest, performance.now() - last);
+      last = performance.now();
+    }, 5);
+    const start = performance.now();
+    const lost = await readNextTo(text);
+    longest = Math.max(longest, performance.now() - last);
+    clearInterval(timer);
+    assert.equal(lost, true, name);
+    assert.ok(performance.now() - start < 10_000, name);
+    // timeouts and signals still get their turn
+    assert.ok(longest < 3000, `${name}: ${longest}`);
+  }
+});
+
+test("the limit is for all logs together", async () => {
+  const { directory } = sessions([header("a"), message(2)]);
+  const zeros = zstdCompressSync(Buffer.alloc(2 ** 26 - 2 ** 20));
+  for (let i = 0; i < 40; i++) {
+    const place = join(directory, "--workspace--", `z${i}`);
+    mkdirSync(place);
+    writeFileSync(join(place, "session.v4.jsonl.zstd"), zeros);
+  }
+  const start = performance.now();
+  const log = new SessionLog(directory, "a", { patience: 0 });
+  for (const call of await log.next()) assert.ok(call.status);
+  assert.ok(performance.now() - start < 3000);
+});
+
+test("too many directories leave the counts unknown", async () => {
+  const { directory } = sessions([header("a"), message(2)]);
+  for (let i = 0; i < 1100; i++)
+    mkdirSync(join(directory, "--workspace--", `z${i}`));
+  const log = new SessionLog(directory, "a", { patience: 0 });
+  const calls = await log.next();
+  assert.ok(!calls.length || calls.some(({ usage: found }) => !found));
+});
+
+test("a log with another version or a broken header is not left out silently", async () => {
+  for (const text of [
+    '{"type":"session","version":5,"id":"z","parentSession":"a"}\n',
+    "not json\n",
+  ])
+    assert.equal(await readNextTo(text), true, text);
+  assert.equal(await readNextTo(""), false);
+});
+
 test("a log that is far too large is not read", async () => {
   const { directory, files } = sessions([header("a"), message(2)]);
   const zeros = zstdCompressSync(Buffer.alloc(2 ** 28));
   writeFileSync(
     files[0] as string,
-    Buffer.concat([readFileSync(files[0] as string), zeros, zeros]),
+    Buffer.concat([readFileSync(files[0] as string), zeros]),
   );
   const log = new SessionLog(directory, "a", { patience: 0 });
   assert.deepEqual(await log.next(), []);

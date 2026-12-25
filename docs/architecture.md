@@ -145,8 +145,8 @@ Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/stat
 `SessionUsage` in `src/executor/usage.ts` ends the turns of a session with what the harness said about them:
 
 - It turns the fields of each harness into the counts of ADR 0004. The total that the harness sends checks them: when the parts are more than the total, the fields mean something else than they did, and the numbers are left out. When they are less, the counts are lower bounds. Zeros mean that the harness does not know.
-- `model_usage` of Codex and Claude Code becomes one `model_call` per model, each at its own price. It has the hidden calls of Claude Code and the real numbers of a cancelled turn.
-- `SessionLog` reads the calls of DeepSeek Harness, and those of its subagents, from its session log. A log with another version or a broken one leaves the counts unknown.
+- `model_usage` of Codex and Claude Code becomes one `model_call` per model, each at its own price. It has the hidden calls of Claude Code and the real numbers of a cancelled turn. Without it, the total of Claude Code is a lower bound.
+- `SessionLog` reads the calls of DeepSeek Harness, and those of its subagents, from its session log. The agent can write these files, so there is a limit for all the logs of one read, and reading lets timeouts and signals through. A log with another version, a broken one or one past the limit leaves the counts unknown.
 - The cost that the agent reports is the sum of the session, so each turn gets the difference.
 - What is still missing is estimated.
 

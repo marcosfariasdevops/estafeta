@@ -388,7 +388,30 @@ test("a turn with more tokens than its models keeps its own numbers", async () =
       ],
     },
   ]);
-  assert.equal(tokens.input.value, 100);
+  // it never has the hidden call
+  assert.deepEqual(tokens.input, { ...reported(100), lower_bound: true });
+});
+
+test("the total of Claude Code alone is a lower bound", async () => {
+  const usage = {
+    inputTokens: 100,
+    outputTokens: 10,
+    cachedReadTokens: 0,
+    cachedWriteTokens: 0,
+    totalTokens: 110,
+  };
+  const turn = { messages: [response(usage)] };
+  const claude = await record(sessionOf("claude", "claude-haiku-5-5"), [turn]);
+  assert.deepEqual(claude.tokens.input, {
+    ...reported(100),
+    lower_bound: true,
+  });
+  assert.deepEqual(claude.tokens.output, {
+    ...reported(10),
+    lower_bound: true,
+  });
+  const codex = await record(sessionOf("codex", "gpt-5.6-luna"), [turn]);
+  assert.deepEqual(codex.tokens.input, reported(100));
 });
 
 test("nothing that a hostile agent sends breaks the recording", async () => {
@@ -446,6 +469,22 @@ test("DeepSeek Harness gets the counts of its session log", async () => {
   assert.deepEqual(tokens.cache_read, reported(3300));
   assert.deepEqual(tokens.reasoning.sources, ["unknown"]);
   assert.equal(typeof turns[0].attributes["estafeta.time.model"], "number");
+});
+
+test("a request that DeepSeek Harness repeats keeps the cost of the run", async () => {
+  const session = sessionOf("deepseek-harness", "deepseek-v4.1-flash");
+  session.backend.pricing = "opencode-go";
+  const { turns, tokens } = await record(session, [done], logged("retry"));
+  // a request that failed can have used more than it says
+  assert.deepEqual(tokens.input, {
+    ...reported(1000 + 1100),
+    lower_bound: true,
+  });
+  const { attributes } = turns[0];
+  assert.ok(
+    attributes["estafeta.cost.metered"] > 0,
+    JSON.stringify(attributes),
+  );
 });
 
 test("a call that was cut makes the turn an estimate of at least the others", async () => {

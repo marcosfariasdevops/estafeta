@@ -9,5 +9,5 @@ Throwaway script for issue #101. Results: [docs/spikes/acpx-ai-jail.md](../../do
 dir=$(mktemp -d)
 cp ../acpx-cli/package.json ../acpx-cli/pnpm-lock.yaml "$dir/"
 (cd "$dir" && pnpm install --ignore-workspace --frozen-lockfile --ignore-scripts)
-node record.mjs "$dir"
+node record.mjs "$dir"        # or only some: node record.mjs "$dir" retry
 ```

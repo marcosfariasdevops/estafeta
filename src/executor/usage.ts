@@ -77,7 +77,8 @@ export class SessionUsage {
     // a timeout can have ended the turn during the wait
     if (turn.ended) return;
     this.#recordParts(turn, parts, status);
-    if (own && !covers(parts, own)) turn.usage(own);
+    if (own && !covers(parts, own))
+      turn.usage(harness === "claude" ? atLeast(own) : own);
     this.#recordCost(turn, report.messages, status);
     await estimateUsage(turn, this.#session, report.text);
     turn.end(status, report.errorCode);
@@ -254,6 +255,16 @@ function countsOf(harness: Harness, value: unknown): Counts | undefined {
   };
   return Object.fromEntries(
     Object.entries(counts).filter(([, found]) => found),
+  );
+}
+
+/** The total of Claude Code never has its hidden call. */
+function atLeast(counts: Counts): Counts {
+  return Object.fromEntries(
+    Object.entries(counts).map(([metric, count]) => [
+      metric,
+      { ...count, lowerBound: true },
+    ]),
   );
 }
 

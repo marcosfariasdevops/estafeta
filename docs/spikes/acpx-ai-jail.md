@@ -162,7 +162,8 @@ Recorded for #101 with 0.3.0-rc.4 against a fake model, without a login ([spikes
 - A cancelled request has no usage.
 - A subagent has a log of its own, with the id of its parent in `parentSession`. The log of the parent does not have its tokens.
 - One ACP prompt can hold more than one turn of the harness: when a subagent finishes, the parent gets a turn of its own before the prompt is answered.
-- By its own documentation (not seen here): a request that failed is an `assistant/attempt`, a compaction has its usage in `compaction/summary`, and a log can start with a copy of its parent that ends with `session/end-seed`.
+- A request with an answer that the harness cannot use is an `assistant/attempt`, followed by `llm/retry` and `llm/retry-started`. Its usage is only in its `stream`, and it does not name its model; the last `request/header` does.
+- By its own documentation (not seen here): a compaction has its usage in `compaction/summary`, and a log can start with a copy of its parent that ends with `session/end-seed`.
 
 ### Timings
 
