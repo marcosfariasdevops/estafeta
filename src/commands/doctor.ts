@@ -84,7 +84,7 @@ export function diagnose(profile: string): DoctorReport {
     ...checkProgram(tested.acpx),
     ...sessions.flatMap((session, i) =>
       [
-        ...checkHarness(session),
+        ...checkHarness(session.harness),
         ...checkVariables(session),
         ...checkLogin(session),
         ...checkSkills(kinds.map((all) => all[i] as ResolvedSession)),
@@ -140,7 +140,7 @@ function isProgram(file: string): boolean {
     return false;
   }
 }
-const findInPath = (program: string) =>
+export const findInPath = (program: string) =>
   find(program, (process.env.PATH ?? "").split(":"));
 
 /**
@@ -175,7 +175,12 @@ function findVersion(text: unknown): string | undefined {
     : undefined;
 }
 
-function install({ program, package: name, version, source }: Tested): string {
+function howToInstall({
+  program,
+  package: name,
+  version,
+  source,
+}: Tested): string {
   return name
     ? `install it with: npm install -g ${name}@${version}`
     : `install ${program} ${version} from ${source}`;
@@ -198,13 +203,13 @@ function compare(
 function checkProgram(entry: Tested): DoctorCheck[] {
   const { program, version, brings } = entry;
   const file = findInPath(program);
-  if (!file) return [failed(program, "is not in PATH", install(entry))];
+  if (!file) return [failed(program, "is not in PATH", howToInstall(entry))];
   if (!entry.package) {
     const { status, stdout } = run(file, ["--version"]);
     return [
       status === 0
         ? compare(program, file, findVersion(stdout), version)
-        : failed(program, `does not run (${file})`, install(entry)),
+        : failed(program, `does not run (${file})`, howToInstall(entry)),
     ];
   }
   // an adapter waits for a client, so it is not started to ask for its version
@@ -247,7 +252,12 @@ function packageVersion(
   return undefined;
 }
 
-function checkHarness({ harness }: ResolvedSession): DoctorCheck[] {
+/** Whether the program that estafeta starts for a harness is here. */
+export const hasProgram = (harness: Harness) =>
+  findInPath(tested[harness].program) !== undefined;
+export const install = (harness: Harness) => howToInstall(tested[harness]);
+
+export function checkHarness(harness: Harness): DoctorCheck[] {
   const checks = checkProgram(tested[harness]);
   return harness === "antigravity"
     ? [
@@ -262,11 +272,11 @@ function checkHarness({ harness }: ResolvedSession): DoctorCheck[] {
 }
 
 /** What ai-jail says about itself, and whether it starts with the options of a run. */
-function checkJail(): DoctorCheck[] {
+export function checkJail(): DoctorCheck[] {
   const entry = tested["ai-jail"];
   const { program, version } = entry;
   const file = findInPath(program);
-  if (!file) return [failed(program, "is not in PATH", install(entry))];
+  if (!file) return [failed(program, "is not in PATH", howToInstall(entry))];
   let says: {
     version?: unknown;
     schema_version?: unknown;
@@ -282,7 +292,7 @@ function checkJail(): DoctorCheck[] {
       failed(
         program,
         `${file} does not list its capabilities in the format that estafeta knows`,
-        install(entry),
+        howToInstall(entry),
       ),
     ];
   return [
@@ -397,7 +407,7 @@ function checkVariables({ backend, mcp }: ResolvedSession): DoctorCheck[] {
 const RUN = 1_800_000;
 
 /** The program of the host that has the login of a harness. */
-const owner: Partial<Record<Harness, string>> = {
+export const owner: Partial<Record<Harness, string>> = {
   codex: "codex",
   claude: "claude",
   antigravity: "agy",

@@ -8,12 +8,12 @@ A public, Apache-2.0, TypeScript tool that hands **contracts** (never free promp
 
 ## Where to start
 
-Milestones 1, 2, 3 and 6 are done. Milestone 4 has begun: #14, #29, #95, #96, #97, #100, #101, #104, #105 and #106 are done.
+Milestones 1, 2, 3 and 6 are done. Milestone 4 has begun: #14, #29, #51, #95, #96, #97, #100, #101, #104, #105 and #106 are done.
 
 1. Read the decisions of milestone 2: [ADR 0002, sandbox](adr/0002-sandbox-strategy.md) and [ADR 0003, backends and billing](adr/0003-backends-and-billing.md). The evidence is in `docs/spikes/`.
 2. Read what milestone 3 built: profiles and contracts in [architecture.md](architecture.md), the [privacy rules](privacy.md), and `estafeta validate` and `estafeta profiles`.
 3. Read what milestone 6 built: traces and summaries in [architecture.md](architecture.md), the [prices](pricing.md) and the [estimated tokens](estimation.md). Nothing calls them yet; #13 lists what the executor has to call.
-4. Read what milestone 4 has so far: whether a session may open, the usage of each harness and the ledger in [architecture.md](architecture.md), and `estafeta doctor`. repo-standard needs the script fixes of #104 and #105 too.
+4. Read what milestone 4 has so far: whether a session may open, the usage of each harness and the ledger in [architecture.md](architecture.md), `estafeta init` and `estafeta doctor`. `init` names the MCP command of #16, which does not exist yet: change that text in `src/commands/init.ts` with #16. repo-standard needs the script fixes of #104 and #105 too.
 5. Run the harnesses in `srt` (#75) before the mounts (#98) and the logins (#99), because the result can change the choice of sandbox. It spends the quota of the owner's accounts, so ask first.
 6. The executor (#13) puts the parts of #96 and #98 to #101 together.
 
