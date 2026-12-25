@@ -1,5 +1,6 @@
-import { type Dirent, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { isUtf8 } from "node:buffer";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type {
   ImplementContract,
@@ -9,11 +10,12 @@ import type { Config } from "../generated/schemas.ts";
 import {
   findRepository,
   git,
+  isRepository,
   type Refusal,
   type Repository,
   refuseSession,
 } from "./privacy.ts";
-import { inside } from "./protected.ts";
+import { harnessFiles, inside } from "./protected.ts";
 
 /** What a contract says about the files that a session sees. */
 export type Scope = Pick<LocateContract, "cwd" | "history" | "read" | "deny"> &
@@ -28,8 +30,8 @@ export interface Part {
 /**
  * The repository of the workspace, first, and each submodule and nested clone
  * that the contract shows to a session: they can have a rule of their own. What
- * the jail leaves out is not judged: denied paths, and paths that git ignores
- * and the contract does not name (ADR 0002). Throws when git or the system
+ * the jail leaves out is not judged: denied paths, the configuration of a
+ * harness, and paths that git ignores and the contract does not name (ADR 0002). Throws when git or the system
  * cannot tell. Ask once, before the run changes anything.
  */
 export function findRepositories(scope: Scope): Part[] {
@@ -37,13 +39,20 @@ export function findRepositories(scope: Scope): Part[] {
   const parts = new Map<string, Part>();
   const ignored = new Set<string>();
   /** `name` is the path as the user wrote it: a rule can be about a link in it. */
-  const judge = (path: string, name: string, history = false) => {
+  const judge = (path: string, name: string) => {
     if (parts.has(path)) return;
-    parts.set(path, { path, repository: findRepository(name, { history }) });
+    let repository: Repository;
+    try {
+      repository = findRepository(name, { history: history && !parts.size });
+    } catch (error) {
+      if (!parts.size) throw error;
+      throw new Error(`${(error as Error).message}; ${wayOut(history)}`);
+    }
+    parts.set(path, { path, repository });
     for (const entry of listIgnored(path)) ignored.add(join(path, entry));
   };
   const workspace = realpathSync.native(cwd);
-  judge(workspace, cwd, history);
+  judge(workspace, cwd);
   const nameOf = (path: string) =>
     // not join(), which reads "link/.." as text
     inside(path, workspace) ? `${cwd}/${relative(workspace, path)}` : path;
@@ -55,12 +64,12 @@ export function findRepositories(scope: Scope): Part[] {
     for (let path = left.pop(); path !== undefined; path = left.pop()) {
       if (seen.has(path)) continue;
       seen.add(path);
-      const entries = list(path);
-      if (hasRepository(entries)) judge(path, nameOf(path));
-      for (const entry of entries) {
-        const next = join(path, entry.name);
-        // a link leads only to what the jail has, and .git is not in it
-        if (!entry.isDirectory() || entry.name === ".git") continue;
+      const names = directories(path, history);
+      if (isRepository(path)) judge(path, nameOf(path));
+      for (const name of names) {
+        const next = join(path, name);
+        // a link leads only to what the jail has, and these are not in it
+        if (name === ".git" || harnessFiles.has(name)) continue;
         if (!denied.has(next) && !ignored.has(next)) left.push(next);
       }
     }
@@ -77,12 +86,14 @@ export function findRepositories(scope: Scope): Part[] {
       above.push(at);
     }
     for (const at of above.reverse())
-      if (exists(join(at, ".git"))) judge(realpathSync.native(at), nameOf(at));
+      if (exists(at) && isRepository(realpathSync.native(at)))
+        judge(realpathSync.native(at), nameOf(at));
     if (!exists(full)) continue;
     const real = realpathSync.native(full);
     const isDirectory = lstatSync(real).isDirectory();
     if (real !== full) {
-      // the mounts refuse such a path, but nothing here depends on that
+      // the mounts refuse such a path; this is for the rule about the link, and
+      // what deny names behind it is left out here as well
       const name = nameOf(full);
       if (isDirectory) judge(real, name);
       else judge(dirname(real), dirname(real));
@@ -90,7 +101,9 @@ export function findRepositories(scope: Scope): Part[] {
     if (isDirectory) walk(real);
   }
   if (history)
-    for (const path of storedModules(workspace)) judge(path, path, true);
+    for (const path of storedRepositories(workspace))
+      if (!parts.has(path))
+        parts.set(path, { path, repository: findStored(path) });
   return [...parts.values()];
 }
 
@@ -132,19 +145,8 @@ function listIgnored(path: string): string[] {
   );
 }
 
-/** Whether a directory with these entries is a working tree or a bare repository. */
-function hasRepository(entries: Dirent[]): boolean {
-  const names = new Set(entries.map(({ name }) => name));
-  return (
-    names.has(".git") || ["HEAD", "objects", "refs"].every((n) => names.has(n))
-  );
-}
-
-/**
- * The submodules whose history is in the .git of this workspace, also those that
- * are not checked out.
- */
-function storedModules(workspace: string): string[] {
+/** The repositories in the .git of this workspace, such as those of its submodules. */
+function storedRepositories(workspace: string): string[] {
   const { status, stdout } = git(
     workspace,
     "rev-parse",
@@ -152,33 +154,60 @@ function storedModules(workspace: string): string[] {
     "--git-common-dir",
   );
   if (status !== 0) return [];
+  const top = stdout.replace(/\n$/, "");
   const found: string[] = [];
-  const inGitDir = (path: string) =>
-    ["modules", "worktrees"].map((name) => join(path, name)).filter(exists);
-  // the name of a submodule can have more than one part
-  const left = inGitDir(stdout.replace(/\n$/, ""));
+  const left = [top];
   for (let path = left.pop(); path !== undefined; path = left.pop()) {
-    const entries = list(path);
-    if (hasRepository(entries)) {
+    // the .git of a clone is the clone itself
+    if (path !== top && basename(path) !== ".git" && isRepository(path))
       found.push(path);
-      left.push(...inGitDir(path));
-    } else
-      for (const entry of entries)
-        if (entry.isDirectory()) left.push(join(path, entry.name));
+    left.push(...directories(path, true).map((name) => join(path, name)));
   }
   return found;
 }
 
-function list(path: string): Dirent[] {
+/** A repository in .git, also when the files that it knows of are gone. */
+function findStored(path: string): Repository {
   try {
-    return readdirSync(path, { withFileTypes: true });
+    return findRepository(path, { history: true });
+  } catch {
+    // a submodule that was removed leaves its history here, and git looks for
+    // its files where they were
+    return findRepository(path, { history: true, workTree: path });
+  }
+}
+
+/** The names of the directories in this one, without links. */
+function directories(path: string, history: boolean): string[] {
+  try {
+    const names = readdirSync(path, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map(({ name }) => name);
+    // two names that are not UTF-8 can look the same here
+    if (names.some((name) => name.includes("\ufffd")))
+      for (const entry of readdirSync(path, {
+        withFileTypes: true,
+        encoding: "buffer",
+      }))
+        if (entry.isDirectory() && !isUtf8(entry.name))
+          throw new Error(
+            `cannot look for repositories in ${path}: the name of a directory in it is not UTF-8; rename it`,
+          );
+    return names;
   } catch (error) {
     const { code } = error as NodeJS.ErrnoException;
+    if (code === undefined) throw error;
+    // it was deleted in the meantime
+    if (code === "ENOENT") return [];
     throw new Error(
-      `cannot look for repositories in ${path} (${code}); add it to deny, or make it readable`,
+      `cannot look for repositories in ${path} (${code}); ${wayOut(history)}`,
     );
   }
 }
+
+/** With the history, deny has to be empty. */
+const wayOut = (history: boolean) =>
+  history ? "repair or remove it" : "repair it, or name it in deny";
 
 function exists(path: string): boolean {
   try {

@@ -27,6 +27,24 @@ export function overlap(one: string, other: string): boolean {
 }
 
 /**
+ * What a harness would read in a workspace. The jail never has it, at any depth
+ * (ADR 0002).
+ */
+export const harnessFiles: ReadonlySet<string> = new Set([
+  ".claude",
+  ".mcp.json",
+  ".codex",
+  "opencode.json",
+  "opencode.jsonc",
+  ".opencode",
+  ".agents",
+  ".agent",
+  "_agents",
+  ".gemini",
+  ".dsh",
+]);
+
+/**
  * The first tool of a session that lies in the repository of its workspace, or
  * holds it. Its programs would be those of the repository. Ask before every
  * session: first, fallback and review.

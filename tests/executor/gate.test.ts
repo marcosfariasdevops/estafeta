@@ -250,6 +250,28 @@ test("a plan stayed below its limit only when both readings say so", async () =>
   assert.equal(await stayed({ plan: [below(), odd] }), false);
 });
 
+test("a plan that the gate once saw at its limit did not stay below it", async () => {
+  const twice = ["plan", "plan"];
+  const odd = { ...below(), below: false };
+  assert.equal(
+    await stayed({ plan: [below(), below(), below()] }, twice),
+    true,
+  );
+  for (const middle of [reached, undefined, odd])
+    assert.equal(
+      await stayed({ plan: [below(), middle, below()] }, twice),
+      false,
+    );
+});
+
+test("a tool in the workspace is refused", async () => {
+  const { gate, session } = start();
+  const open = session("free");
+  const sandbox = { ...open.sandbox, tools: [join(app, "vendor", "lib")] };
+  const refusal = await gate.refuse({ ...open, sandbox }, "first");
+  assert.equal(refusal?.code, "tool_in_repository");
+});
+
 test("a window that was reset during the run hides what happened before", async () => {
   const reset = () => ({ plan: [below(), below(6 * hour)] });
   assert.equal(await stayed(reset(), ["plan"], hour - 1), true);

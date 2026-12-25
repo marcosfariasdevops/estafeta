@@ -1,5 +1,6 @@
 import type { ResolvedBackend, ResolvedSession } from "../config/resolve.ts";
 import type { Config, RunContext } from "../generated/schemas.ts";
+import { toolInWorkspace } from "../policy/protected.ts";
 import {
   findRepositories,
   type Part,
@@ -14,6 +15,7 @@ export interface SessionRefusal {
   code:
     | "repository_unreadable"
     | "provider_forbidden"
+    | "tool_in_repository"
     | "metered_not_authorized"
     | "limit_reached";
   message: string;
@@ -40,11 +42,8 @@ export interface GateOptions {
 export class Gate {
   readonly #options: GateOptions;
   readonly #parts: Part[] | SessionRefusal;
-  /** The first reading of each flat plan that a session was let through on. */
-  readonly #plans = new Map<
-    string,
-    { backend: ResolvedBackend; before: PlanUsage | undefined }
-  >();
+  /** What was read about each flat plan of this run. */
+  readonly #plans = new Map<string, Plan>();
 
   constructor(options: GateOptions) {
     this.#options = options;
@@ -84,20 +83,15 @@ export class Gate {
    * before `finish`. False when the run used no flat plan.
    */
   async planStayedBelowLimit(): Promise<boolean> {
-    const plans = await Promise.all(
-      [...this.#plans.values()].map(async ({ backend, before }) => ({
-        before,
-        after: before?.below ? await this.#read(backend) : undefined,
-      })),
+    const plans = [...this.#plans.values()].filter(({ used }) => used);
+    await Promise.all(
+      plans.map(({ below, backend }) => below && this.#read(backend)),
     );
     const end = (this.#options.now ?? Date.now)();
     return (
       plans.length > 0 &&
       plans.every(
-        ({ before, after }) =>
-          before?.below &&
-          after?.below &&
-          before.resetsAt.every((time) => time > end),
+        ({ below, resetsAt }) => below && resetsAt.every((time) => time > end),
       )
     );
   }
@@ -109,6 +103,14 @@ export class Gate {
     const forbidden = refuseParts(config, this.#parts, session);
     if (forbidden)
       return { code: "provider_forbidden", message: forbidden.message };
+    for (const { path, repository } of this.#parts) {
+      const tool = toolInWorkspace(session, repository);
+      if (tool)
+        return {
+          code: "tool_in_repository",
+          message: `profile ${profile} has ${tool} in the tools of its sandbox, and that is in or around ${path}, where an agent could have changed it`,
+        };
+    }
     if (backend.needsAuthorization && allowMetered !== true)
       return {
         code: "metered_not_authorized",
@@ -124,14 +126,36 @@ export class Gate {
         code: "limit_reached",
         message: `profile ${profile} uses the plan of ${backend.name}, and its limit is reached`,
       };
-    if (!this.#plans.has(backend.name))
-      this.#plans.set(backend.name, { backend, before: usage });
+    const plan = this.#plans.get(backend.name);
+    if (plan) plan.used = true;
     return undefined;
   }
 
-  #read(backend: ResolvedBackend): Promise<PlanUsage | undefined> {
-    return (this.#options.readUsage ?? readPlanUsage)(backend);
+  /** Every reading counts: a plan that was at its limit once may have cost money. */
+  async #read(backend: ResolvedBackend): Promise<PlanUsage | undefined> {
+    const usage = await (this.#options.readUsage ?? readPlanUsage)(backend);
+    const below = usage?.below === true;
+    const plan = this.#plans.get(backend.name);
+    if (plan) plan.below &&= below;
+    else
+      this.#plans.set(backend.name, {
+        backend,
+        used: false,
+        below,
+        resetsAt: usage?.resetsAt ?? [],
+      });
+    return usage;
   }
+}
+
+interface Plan {
+  backend: ResolvedBackend;
+  /** Whether a session was let through on it. */
+  used: boolean;
+  /** Whether every reading so far was below the limit. */
+  below: boolean;
+  /** When the windows of the first reading start again. */
+  resetsAt: number[];
 }
 
 /** What a trace says about a session. */

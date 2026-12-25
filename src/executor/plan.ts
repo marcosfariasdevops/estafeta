@@ -25,8 +25,7 @@ export async function readPlanUsage(
 ): Promise<PlanUsage | undefined> {
   const key = endpoint?.keyEnv && process.env[endpoint.keyEnv];
   // the key goes only to the service that it is for
-  if (!endpoint || !key || !`${endpoint.url}/`.startsWith(`${go}/`))
-    return undefined;
+  if (!endpoint || !key || !isGo(endpoint.url)) return undefined;
   try {
     const response = await get(`${go}/v1/usage`, {
       headers: { authorization: `Bearer ${key}` },
@@ -40,15 +39,23 @@ export async function readPlanUsage(
   }
 }
 
+/** The address as it is sent: "go/../x" is another service. */
+function isGo(url: string): boolean {
+  return URL.canParse(url) && `${new URL(url).href}/`.startsWith(`${go}/`);
+}
+
 function parseUsage(body: unknown): PlanUsage | undefined {
   const { usage } = body as { usage: Record<string, unknown> };
   const found = windows.map((name) => {
-    const { status, percent, resetsAt } = usage[name] as Record<
+    const { status, percent, resetsAt } = (usage[name] ?? {}) as Record<
       string,
       unknown
     >;
     return { status, percent, resetsAt: Date.parse(String(resetsAt)) };
   });
+  // nobody has seen the rest of such an answer yet (#65)
+  if (found.some(({ status }) => status === "rate-limited"))
+    return { reached: true, below: false, resetsAt: [] };
   if (
     !found.every(
       ({ status, percent, resetsAt }) =>
@@ -60,9 +67,7 @@ function parseUsage(body: unknown): PlanUsage | undefined {
     return undefined;
   const full = (percent: unknown) => (percent as number) >= 100;
   return {
-    reached: found.some(
-      ({ status, percent }) => status === "rate-limited" || full(percent),
-    ),
+    reached: found.some(({ percent }) => full(percent)),
     // a status that nobody has seen yet says neither
     below: found.every(
       ({ status, percent }) => status === "ok" && !full(percent),

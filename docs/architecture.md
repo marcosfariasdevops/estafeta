@@ -133,12 +133,13 @@ Resolving a profile for a session kind (`locate`, `implement` or `review`) gives
 | --- | --- |
 | `repository_unreadable` | git cannot read a repository of the scope, so nobody knows which privacy rules apply |
 | `provider_forbidden` | a [privacy rule](privacy.md) of the workspace, or of a submodule or nested clone in the scope, forbids the provider |
+| `tool_in_repository` | a tool of the sandbox lies in or around one of these repositories, where an agent could have changed it |
 | `metered_not_authorized` | the session can cost money, and the caller did not allow it |
 | `limit_reached` | the provider says that the limit of the `flat` plan is reached |
 
 A refusal is a `session_open` span without duration, with the code as its `error_code` and the profile in its context. A run without its first or its review session ends as `refused`; a fallback is skipped and counted in `estafeta.fallbacks_refused`.
 
-Only OpenCode Go has an endpoint for the usage of a plan, and only a backend with `key_env` can ask it. For any other plan, and when the endpoint does not answer, the limit is unknown: the session opens. The same reading before the first session and after the last one decides whether the cost of a plan that may overflow is known (`planStayedBelowLimit`, [ADR 0003](adr/0003-backends-and-billing.md#billing)).
+Only OpenCode Go has an endpoint for the usage of a plan, and only a backend with `key_env` can ask it. For any other plan, and when the endpoint does not answer, the limit is unknown: the session opens. The readings before each session and after the last one decide whether the cost of a plan that may overflow is known (`planStayedBelowLimit`, [ADR 0003](adr/0003-backends-and-billing.md#billing)).
 
 ## Traces
 

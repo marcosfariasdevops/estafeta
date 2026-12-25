@@ -105,3 +105,17 @@ test("no other service gets a request or the key", async () => {
   assert.equal(calls.length, 0);
   assert.equal(await readPlanUsage({}), undefined);
 });
+
+test("a window that says it is limited is enough, whatever else is odd", async () => {
+  for (const odd of [
+    usage(window(100, "rate-limited", null)),
+    usage(window(undefined, "rate-limited")),
+    { usage: { rolling: null, weekly: window(1, "rate-limited") } },
+  ])
+    assert.equal((await read(odd)).found?.reached, true);
+});
+
+test("the address of the backend is compared as it is sent", async () => {
+  const { calls } = await read(usage(window(1)), { url: `${go}/../zen` });
+  assert.equal(calls.length, 0);
+});

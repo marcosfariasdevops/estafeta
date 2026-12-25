@@ -1,5 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { ResolvedSession } from "../config/resolve.ts";
 import type { Config } from "../generated/schemas.ts";
@@ -39,14 +45,19 @@ export interface Refusal {
 /**
  * Finds out which repository a workspace belongs to. Throws when git cannot tell.
  * With `history`, a session sees every directory of the repository in its .git,
- * so a rule for the workspace alone does not replace the default.
+ * so a rule for the workspace alone does not replace the default. With
+ * `workTree`, git takes that directory instead of the one in its configuration.
  */
 export function findRepository(
   workspace: string,
-  { history = false }: { history?: boolean } = {},
+  { history = false, workTree }: { history?: boolean; workTree?: string } = {},
 ): Repository {
   const cwd = realpath(workspace);
   if (!statSync(cwd).isDirectory()) throw new Error("is not a directory");
+  const run: Git = workTree
+    ? (at, ...args) => git(at, `--work-tree=${workTree}`, ...args)
+    : git;
+  checkNearest(cwd);
   const paths = new Set([cwd]);
   // process.cwd() has lost its symlinks, but the shell keeps them in PWD
   const aliases = new Set(
@@ -56,7 +67,7 @@ export function findRepository(
         (path) => path !== cwd && existsSync(path) && realpath(path) === cwd,
       ),
   );
-  const root = git(cwd, "rev-parse", "--path-format=absolute", "--git-dir");
+  const root = run(cwd, "rev-parse", "--path-format=absolute", "--git-dir");
   if (root.status !== 0) {
     if (/not a git repository/.test(root.stderr) && !hasGit(cwd))
       return {
@@ -70,7 +81,7 @@ export function findRepository(
     throw new Error(`git cannot read ${cwd}: ${root.stderr.trim()}`);
   }
   let place = cwd;
-  const top = git(cwd, "rev-parse", "--show-toplevel");
+  const top = run(cwd, "rev-parse", "--show-toplevel");
   if (top.status === 0) {
     const path = realpath(line(top.stdout));
     if (history) {
@@ -82,13 +93,13 @@ export function findRepository(
     for (const alias of [...aliases])
       if (alias.endsWith(below)) aliases.add(alias.slice(0, -below.length));
   }
-  const main = findMain(cwd);
+  const main = findMain(cwd, run);
   for (const path of main.paths) paths.add(path);
   return {
     paths: [...paths],
     places: [place, ...main.places],
     aliases: [...aliases],
-    ...findRemotes(cwd),
+    ...findRemotes(cwd, run),
     detached: main.detached,
   };
 }
@@ -99,9 +110,10 @@ export function findRepository(
  */
 function findMain(
   cwd: string,
+  run: Git = git,
 ): Pick<Repository, "paths" | "places" | "detached"> {
   const askIn = (from: string, ...args: string[]) =>
-    line(must(git(from, "rev-parse", "--path-format=absolute", ...args)));
+    line(must(run(from, "rev-parse", "--path-format=absolute", ...args)));
   const ask = (...args: string[]) => askIn(cwd, ...args);
   const gitDir = realpath(ask("--git-dir"));
   const common = realpath(ask("--git-common-dir"));
@@ -109,7 +121,7 @@ function findMain(
     ["config", "config.worktree"]
       .map((name) => join(common, name))
       .filter((file) => existsSync(file))
-      .map((file) => line(git(cwd, "config", "--file", file, ...args).stdout))
+      .map((file) => line(run(cwd, "config", "--file", file, ...args).stdout))
       .findLast(Boolean);
 
   const bare = () => setting("--type=bool", "--get", "core.bare") === "true";
@@ -152,7 +164,10 @@ function findMain(
 }
 
 /** The addresses for fetching and pushing, and others that the configuration names. */
-function findRemotes(cwd: string): Pick<Repository, "remotes" | "mentions"> {
+function findRemotes(
+  cwd: string,
+  git: Git,
+): Pick<Repository, "remotes" | "mentions"> {
   const lines = (text: string) => text.split("\n").filter(Boolean);
   const remotes: string[] = [];
   const mentions: string[] = [];
@@ -378,6 +393,50 @@ export function normalizeRemote(address: string): string {
   );
 }
 
+type Git = typeof git;
+
+/**
+ * Throws when git does not accept the nearest repository. It would go on to the
+ * one above, and answer for that.
+ */
+function checkNearest(cwd: string): void {
+  for (let at = cwd; ; at = dirname(at)) {
+    if (isRepository(at)) {
+      const own = join(at, ".git");
+      const place = isEntry(own) ? own : at;
+      const { status, stderr } = git(
+        at,
+        "rev-parse",
+        "--resolve-git-dir",
+        place,
+      );
+      if (status === 0) return;
+      throw new Error(`git cannot read ${at}: ${stderr.trim()}`);
+    }
+    if (dirname(at) === at) return;
+  }
+}
+
+/** Whether a directory is the top of a working tree or a bare repository. */
+export function isRepository(path: string): boolean {
+  const own = join(path, ".git");
+  const stat = lstatSync(own, { throwIfNoEntry: false });
+  if (stat) return !stat.isDirectory() || !isEmpty(own);
+  return ["HEAD", "objects", "refs"].every((name) => isEntry(join(path, name)));
+}
+
+/** For git, an empty .git is not there. One that cannot be read is for git to judge. */
+function isEmpty(path: string): boolean {
+  try {
+    return readdirSync(path).length === 0;
+  } catch {
+    return false;
+  }
+}
+
+const isEntry = (path: string) =>
+  lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
 function hasGit(directory: string): boolean {
   const parent = dirname(directory);
   return (
@@ -402,7 +461,14 @@ export function git(cwd: string, ...args: string[]) {
   const run = spawnSync("git", ["-c", "core.fsmonitor=false", ...args], {
     cwd,
     encoding: "utf8",
-    env: { ...env, LC_ALL: "C" },
+    env: {
+      ...env,
+      LC_ALL: "C",
+      // an object that is missing would be fetched, with what the repository
+      // itself says about the server and the programs for that
+      GIT_ALLOW_PROTOCOL: "",
+      GIT_NO_LAZY_FETCH: "1",
+    },
     // a list of ignored files can be long
     maxBuffer: 2 ** 28,
   });

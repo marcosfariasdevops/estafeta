@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -164,6 +166,13 @@ test("a directory that cannot be read is an error, unless it is denied", {
   try {
     assert.throws(() => found({}, cwd), /closed\/data \(EACCES\)/);
     assert.equal(found({ deny: ["data"] }, cwd).length, 1);
+    const own = join(create(join(cwd, "sub")), ".git");
+    chmodSync(own, 0);
+    assert.throws(
+      () => found({ deny: ["data"] }, cwd),
+      /git cannot read .*closed\/sub.*deny/,
+    );
+    chmodSync(own, 0o700);
   } finally {
     chmodSync(join(cwd, "data"), 0o700);
   }
@@ -177,4 +186,166 @@ test("a list of ignored files may be long", () => {
   for (let i = 0; i < 6000; i++)
     writeFileSync(join(cwd, `${"n".repeat(200)}${i}.log`), "");
   assert.equal(found({}, cwd).length, 1);
+});
+
+test("a repository cannot make git call a server", async () => {
+  // another process, because git blocks this one
+  const calls = join(dir, "requests");
+  writeFileSync(calls, "");
+  const code = `require("node:http").createServer((request, response) => {
+    require("node:fs").appendFileSync(${JSON.stringify(calls)}, request.url);
+    response.writeHead(404).end();
+  }).listen(0, "127.0.0.1", function () { console.log(this.address().port); })`;
+  const server = spawn(process.execPath, ["-e", code]);
+  try {
+    const [port] = await once(server.stdout, "data");
+    const cwd = create(join(dir, "calls"));
+    const sub = create(join(cwd, "sub"));
+    mkdirSync(join(sub, "far"));
+    writeFileSync(join(sub, "far", "g"), "g");
+    git(sub, "add", ".");
+    git(sub, "commit", "-qm", "far");
+    git(sub, "sparse-checkout", "init", "--cone", "--sparse-index");
+    // to tell whether this one is tracked, git needs an object that is missing
+    mkdirSync(join(sub, "far"), { recursive: true });
+    writeFileSync(join(sub, "far", "new"), "");
+    const tree = execFileSync("git", ["rev-parse", "HEAD:far"], { cwd: sub })
+      .toString()
+      .trim();
+    rmSync(join(sub, ".git/objects", tree.slice(0, 2), tree.slice(2)));
+    for (const [key, value] of [
+      ["core.repositoryFormatVersion", "1"],
+      ["extensions.partialClone", "origin"],
+      ["remote.origin.promisor", "true"],
+      ["remote.origin.url", `http://127.0.0.1:${String(port).trim()}/x`],
+      ["http.proxy", ""],
+    ] as const)
+      git(sub, "config", key, value);
+    assert.equal(found({}, cwd).length, 2);
+    assert.equal(readFileSync(calls, "utf8"), "");
+  } finally {
+    server.kill();
+  }
+});
+
+test("a nested repository that git does not accept is not taken for its parent", () => {
+  const cwd = create(join(dir, "half"));
+  const at = (name: string) => join(cwd, "sub", ".git", name);
+  const breaks: [string, () => void][] = [
+    ["empty HEAD", () => writeFileSync(at("HEAD"), "")],
+    ["no HEAD", () => rmSync(at("HEAD"))],
+    ["no refs", () => rmSync(at("refs"), { recursive: true })],
+    [
+      "a link to nowhere",
+      () => {
+        rmSync(join(cwd, "sub", ".git"), { recursive: true });
+        symlinkSync("/nowhere", join(cwd, "sub", ".git"));
+      },
+    ],
+  ];
+  for (const [name, spoil] of breaks) {
+    create(join(cwd, "sub"));
+    spoil();
+    for (const read of [["."], ["sub/f"]])
+      assert.throws(() => found({ read }, cwd), /half\/sub.*deny/, name);
+    assert.equal(found({ deny: ["sub"] }, cwd).length, 1);
+    rmSync(join(cwd, "sub"), { recursive: true });
+  }
+  // an empty one is nothing for git, and the files are of the parent
+  mkdirSync(join(cwd, "sub", ".git"), { recursive: true });
+  assert.equal(found({}, cwd).length, 1);
+});
+
+test("a path inside a bare repository belongs to it", () => {
+  assert.deepEqual(found({ read: ["bare.git/objects"] }), [".", "bare.git"]);
+  assert.deepEqual(found({ read: ["src"], write: ["bare.git/refs/x"] }), [
+    ".",
+    "bare.git",
+  ]);
+});
+
+test("the search leaves out what the jail never has", () => {
+  const cwd = create(join(dir, "own"));
+  create(join(cwd, ".claude", "worktrees", "a"));
+  create(join(cwd, "deep", ".agents", "skill"));
+  assert.equal(found({}, cwd).length, 1);
+});
+
+test("with the history, every repository in .git counts", () => {
+  const cwd = create(join(dir, "stored"));
+  const lib = create(join(dir, "stored-lib"));
+  git(lib, "submodule", "add", "-q", join(dir, "lib"), "inner");
+  git(lib, "commit", "-qm", "inner");
+  git(cwd, "submodule", "add", "-q", lib, "sub");
+  git(cwd, "submodule", "--quiet", "update", "--init", "--recursive");
+  git(cwd, "commit", "-qm", "sub");
+  create(join(cwd, ".git", "tool", "clone"));
+  git(cwd, "worktree", "add", "-q", join(dir, "other-tree"));
+  const tree = join(dir, "other-tree");
+  git(tree, "submodule", "--quiet", "update", "--init");
+  const all = () => {
+    const parts = findRepositories({ cwd, history: true });
+    for (const { repository } of parts.slice(1))
+      assert.ok(repository.remotes.length || repository.places.length);
+    return parts.map(({ path }) => relative(cwd, path)).sort();
+  };
+  const inGit = [
+    ".git/modules/sub",
+    ".git/modules/sub/modules/inner",
+    ".git/tool/clone",
+    ".git/worktrees/other-tree/modules/sub",
+  ];
+  assert.deepEqual(all(), ["", ...inGit, "sub", "sub/inner"]);
+  // git still knows where the files were, and they are gone
+  git(cwd, "rm", "-qf", "sub");
+  rmSync(tree, { recursive: true });
+  assert.deepEqual(all(), ["", ...inGit]);
+  const [module] = findRepositories({ cwd, history: true }).filter(({ path }) =>
+    path.endsWith("modules/sub"),
+  );
+  assert.deepEqual(module?.repository.remotes, [lib.toLowerCase()]);
+  assert.ok(module?.repository.paths.includes(join(cwd, "sub")));
+});
+
+test("a rule for the link to a directory applies to what is behind it", () => {
+  const [, part] = findRepositories({
+    cwd: app,
+    history: false,
+    read: ["src/link"],
+  });
+  assert.ok(part?.repository.aliases.includes(join(app, "src", "link")));
+});
+
+test("a link to a file counts with the repository of the file", () => {
+  const cwd = create(join(dir, "to-file"));
+  symlinkSync(join(dir, "lib", "f"), join(cwd, "g"));
+  assert.deepEqual(
+    findRepositories({ cwd, history: false, read: ["g"] }).map(
+      ({ path }) => path,
+    ),
+    [cwd, join(dir, "lib")],
+  );
+});
+
+test("a path below a denied one is not looked at", () => {
+  assert.deepEqual(found({ read: ["libs/sub/f"], deny: ["libs"] }), ["."]);
+});
+
+test("a directory whose name is not UTF-8 is an error", () => {
+  const cwd = create(join(dir, "bytes"));
+  const name = Buffer.concat([Buffer.from(`${cwd}/z`), Buffer.from([0xff])]);
+  mkdirSync(name);
+  assert.throws(() => found({}, cwd), /bytes: .*not UTF-8/);
+  rmSync(name, { recursive: true });
+  mkdirSync(join(cwd, "z\ufffd"));
+  assert.equal(found({}, cwd).length, 1);
+});
+
+test("the way out of an error is one that the contract allows", () => {
+  const cwd = join(dir, "broken");
+  assert.throws(() => found({}, cwd), /deny/);
+  assert.throws(
+    () => found({ history: true }, cwd),
+    (error: Error) => !/deny/.test(error.message),
+  );
 });
