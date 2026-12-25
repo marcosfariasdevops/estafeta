@@ -371,7 +371,7 @@ function complete(
   for (let i = 1; ; ) {
     const answer = ask("Directories or remotes [none]: ")?.trim();
     if (answer === undefined) return false;
-    if (!answer || /^no?$/i.test(answer)) return true;
+    if (!answer || /^(n|no|none)$/i.test(answer)) return true;
     const name = `repos-${i}`;
     const places = readPlaces(answer);
     if (!accepts(name, { ...places, deny: providers })) continue;

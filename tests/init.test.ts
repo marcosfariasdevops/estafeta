@@ -80,9 +80,15 @@ interface Options {
   env?: Record<string, string>;
   /** Runs it in a terminal, where these lines are typed. */
   typed?: string;
+  /** What comes from a pipe instead, while the output stays in the terminal. */
+  piped?: string;
 }
-function estafeta(args: string[], { env = keys, typed }: Options = {}) {
-  const command = [process.execPath, bin, ...args];
+function estafeta(args: string[], { env = keys, typed, piped }: Options = {}) {
+  const program = [process.execPath, bin, ...args];
+  const command =
+    piped === undefined
+      ? program
+      : ["/bin/sh", "-c", 'printf "$0" | "$@"', piped, ...program];
   const terminal = [
     "/usr/bin/env",
     "python3",
@@ -206,6 +212,12 @@ test("without a terminal, only --yes writes", () => {
   assert.ok(parse(run.stdout).profiles);
   assert.match(run.stderr, /nothing was written.*--yes/);
   assert.doesNotMatch(run.stderr, /\?/);
+
+  // text from a pipe is not the answer of a person
+  const pipe = estafeta(["init"], { typed: "", piped: "\n\n\ny\n" });
+  assert.equal(pipe.status, 1, pipe.all);
+  assert.match(pipe.all, /nothing was written.*--yes/);
+  assert.ok(!existsSync(join(home, ".config")));
 });
 
 test("in a terminal, it asks about each plan, the privacy rules and the file", () => {
@@ -248,9 +260,12 @@ test("a directory of a rule that does not exist is a warning", () => {
 });
 
 test("a no to the privacy rules is no rule", () => {
-  const run = estafeta(["init"], { typed: "\n\nno\ny\n" });
-  assert.equal(run.status, 0, run.all);
-  assert.equal(written().privacy, undefined);
+  for (const no of ["no", "none"]) {
+    const run = estafeta(["init"], { typed: `\n\n${no}\ny\n` });
+    assert.equal(run.status, 0, run.all);
+    assert.equal(written().privacy, undefined);
+    rmSync(file);
+  }
 });
 
 test("a no, an empty answer or the end of the input writes nothing", () => {
