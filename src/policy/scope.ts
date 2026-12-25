@@ -15,7 +15,7 @@ import {
   type Repository,
   refuseSession,
 } from "./privacy.ts";
-import { harnessFiles, inside } from "./protected.ts";
+import { harnessFiles, inside, toolInWorkspace } from "./protected.ts";
 
 /** What a contract says about the files that a session sees. */
 export type Scope = Pick<LocateContract, "cwd" | "history" | "read" | "deny"> &
@@ -45,8 +45,7 @@ export function findRepositories(scope: Scope): Part[] {
     try {
       repository = findRepository(name, { history: history && !parts.size });
     } catch (error) {
-      if (!parts.size) throw error;
-      throw new Error(`${(error as Error).message}; ${wayOut(history)}`);
+      throw parts.size ? withWayOut(error, history) : error;
     }
     parts.set(path, { path, repository });
     for (const entry of listIgnored(path)) ignored.add(join(path, entry));
@@ -103,7 +102,11 @@ export function findRepositories(scope: Scope): Part[] {
   if (history)
     for (const path of storedRepositories(workspace))
       if (!parts.has(path))
-        parts.set(path, { path, repository: findStored(path) });
+        try {
+          parts.set(path, { path, repository: findStored(path) });
+        } catch (error) {
+          throw withWayOut(error, history);
+        }
   return [...parts.values()];
 }
 
@@ -120,6 +123,18 @@ export function refuseParts(
       return i === 0
         ? refusal
         : { ...refusal, message: `${refusal.message} (in ${path})` };
+  }
+  return undefined;
+}
+
+/** The first tool of a session in or around one of the repositories, and which one. */
+export function toolInParts(
+  parts: Part[],
+  session: Pick<ResolvedSession, "sandbox">,
+): { tool: string; place: string } | undefined {
+  for (const [i, { path, repository }] of parts.entries()) {
+    const tool = toolInWorkspace(session, repository);
+    if (tool) return { tool, place: i === 0 ? "the workspace" : path };
   }
   return undefined;
 }
@@ -208,6 +223,9 @@ function directories(path: string, history: boolean): string[] {
 /** With the history, deny has to be empty. */
 const wayOut = (history: boolean) =>
   history ? "repair or remove it" : "repair it, or name it in deny";
+
+const withWayOut = (error: unknown, history: boolean) =>
+  new Error(`${(error as Error).message}; ${wayOut(history)}`);
 
 function exists(path: string): boolean {
   try {

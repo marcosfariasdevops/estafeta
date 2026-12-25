@@ -41,11 +41,16 @@ after(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const backend = (provider: string, billing: string, overflow?: string) => ({
+const backend = (
+  provider: string,
+  billing: string,
+  overflow?: string,
+  key = "ESTAFETA_TEST_KEY",
+) => ({
   provider,
   base_url: "https://a.example",
   billing,
-  key_env: "ESTAFETA_TEST_KEY",
+  key_env: key,
   protocols: { "openai-responses": "" },
   ...(overflow && { overflow }),
 });
@@ -56,15 +61,19 @@ const config = (privacy = {}) =>
       free: backend("local", "free"),
       paid: backend("acme", "metered"),
       plan: backend("acme", "flat", "refuse"),
-      other: backend("acme", "flat", "refuse"),
+      other: backend("acme", "flat", "refuse", "ESTAFETA_OTHER_KEY"),
+      // the same account as plan
+      twin: backend("acme", "flat", "refuse"),
       open: backend("acme", "flat"),
       spends: backend("acme", "flat", "metered"),
     },
     profiles: Object.fromEntries(
-      ["free", "paid", "plan", "other", "open", "spends"].map((name) => [
-        name,
-        { harness: "codex", model: "m", backend: name, effort: "low" },
-      ]),
+      ["free", "paid", "plan", "other", "twin", "open", "spends"].map(
+        (name) => [
+          name,
+          { harness: "codex", model: "m", backend: name, effort: "low" },
+        ],
+      ),
     ),
     privacy,
   });
@@ -264,12 +273,40 @@ test("a plan that the gate once saw at its limit did not stay below it", async (
     );
 });
 
-test("a tool in the workspace is refused", async () => {
-  const { gate, session } = start();
-  const open = session("free");
-  const sandbox = { ...open.sandbox, tools: [join(app, "vendor", "lib")] };
-  const refusal = await gate.refuse({ ...open, sandbox }, "first");
-  assert.equal(refusal?.code, "tool_in_repository");
+test("a reading before the last session is not forgotten", async () => {
+  const names = ["plan", "plan", "plan"];
+  const readings = [below(), undefined, below(), below()];
+  assert.equal(await stayed({ plan: readings }, names), false);
+});
+
+test("two backends with the same key are one plan", async () => {
+  const names = ["plan", "twin"];
+  const good = () => [below(), below()];
+  assert.equal(await stayed({ plan: good(), twin: good() }, names), true);
+  assert.equal(await stayed({ plan: good(), twin: [reached] }, names), false);
+});
+
+test("a tool in one of the repositories is refused", async () => {
+  // a linked worktree in another repository, whose main one has the tool
+  const main = join(dir, "main");
+  mkdirSync(main);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd });
+  git(main, "init", "-q");
+  const user = ["-c", "user.name=t", "-c", "user.email=t@e"];
+  git(main, ...user, "commit", "-q", "--allow-empty", "-m", "x");
+  git(main, "worktree", "add", "-q", join(app, "vendor", "tree"));
+  try {
+    const { gate, session } = start();
+    const open = session("free");
+    for (const tool of [join(app, "vendor", "lib"), main]) {
+      const sandbox = { ...open.sandbox, tools: [tool] };
+      const refusal = await gate.refuse({ ...open, sandbox }, "first");
+      assert.equal(refusal?.code, "tool_in_repository", tool);
+    }
+  } finally {
+    git(main, "worktree", "remove", join(app, "vendor", "tree"));
+  }
 });
 
 test("a window that was reset during the run hides what happened before", async () => {

@@ -254,6 +254,15 @@ test("a nested repository that git does not accept is not taken for its parent",
   // an empty one is nothing for git, and the files are of the parent
   mkdirSync(join(cwd, "sub", ".git"), { recursive: true });
   assert.equal(found({}, cwd).length, 1);
+  // also in a bare repository
+  rmSync(join(cwd, "sub"), { recursive: true });
+  create(join(cwd, "sub"), "--bare");
+  mkdirSync(join(cwd, "sub", ".git"));
+  assert.equal(found({}, cwd).length, 2);
+  assert.equal(found({ read: ["sub/refs"] }, cwd).length, 2);
+  // and one that git does not accept
+  rmSync(join(cwd, "sub", "HEAD"));
+  assert.throws(() => found({}, cwd), /half\/sub.*deny/);
 });
 
 test("a path inside a bare repository belongs to it", () => {
@@ -305,6 +314,12 @@ test("with the history, every repository in .git counts", () => {
   );
   assert.deepEqual(module?.repository.remotes, [lib.toLowerCase()]);
   assert.ok(module?.repository.paths.includes(join(cwd, "sub")));
+  // what it had before counts too: a clone keeps where its history came from
+  rmSync(join(cwd, ".git", "modules", "sub", "HEAD"));
+  assert.throws(
+    () => findRepositories({ cwd, history: true }),
+    /modules\/sub.*repair or remove it$/,
+  );
 });
 
 test("a rule for the link to a directory applies to what is behind it", () => {

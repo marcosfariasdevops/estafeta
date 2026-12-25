@@ -402,13 +402,11 @@ type Git = typeof git;
 function checkNearest(cwd: string): void {
   for (let at = cwd; ; at = dirname(at)) {
     if (isRepository(at)) {
-      const own = join(at, ".git");
-      const place = isEntry(own) ? own : at;
       const { status, stderr } = git(
         at,
         "rev-parse",
         "--resolve-git-dir",
-        place,
+        ownGit(at) ?? at,
       );
       if (status === 0) return;
       throw new Error(`git cannot read ${at}: ${stderr.trim()}`);
@@ -417,15 +415,28 @@ function checkNearest(cwd: string): void {
   }
 }
 
-/** Whether a directory is the top of a working tree or a bare repository. */
+/**
+ * Whether a directory is the top of a working tree or a bare repository. One
+ * without HEAD has its objects still, and git then says that it is broken.
+ */
 export function isRepository(path: string): boolean {
-  const own = join(path, ".git");
-  const stat = lstatSync(own, { throwIfNoEntry: false });
-  if (stat) return !stat.isDirectory() || !isEmpty(own);
-  return ["HEAD", "objects", "refs"].every((name) => isEntry(join(path, name)));
+  return (
+    ownGit(path) !== undefined ||
+    ["objects", "refs"].every(
+      (name) =>
+        lstatSync(join(path, name), { throwIfNoEntry: false }) !== undefined,
+    )
+  );
 }
 
-/** For git, an empty .git is not there. One that cannot be read is for git to judge. */
+/** The .git of a directory. For git, an empty one is not there. */
+function ownGit(path: string): string | undefined {
+  const own = join(path, ".git");
+  const stat = lstatSync(own, { throwIfNoEntry: false });
+  return stat && (!stat.isDirectory() || !isEmpty(own)) ? own : undefined;
+}
+
+/** One that cannot be read is for git to judge. */
 function isEmpty(path: string): boolean {
   try {
     return readdirSync(path).length === 0;
@@ -433,9 +444,6 @@ function isEmpty(path: string): boolean {
     return false;
   }
 }
-
-const isEntry = (path: string) =>
-  lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
 function hasGit(directory: string): boolean {
   const parent = dirname(directory);

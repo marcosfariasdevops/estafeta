@@ -1,11 +1,11 @@
 import type { ResolvedBackend, ResolvedSession } from "../config/resolve.ts";
 import type { Config, RunContext } from "../generated/schemas.ts";
-import { toolInWorkspace } from "../policy/protected.ts";
 import {
   findRepositories,
   type Part,
   refuseParts,
   type Scope,
+  toolInParts,
 } from "../policy/scope.ts";
 import type { Recorder, Span } from "../telemetry/recorder.ts";
 import { type PlanUsage, readPlanUsage } from "./plan.ts";
@@ -103,14 +103,12 @@ export class Gate {
     const forbidden = refuseParts(config, this.#parts, session);
     if (forbidden)
       return { code: "provider_forbidden", message: forbidden.message };
-    for (const { path, repository } of this.#parts) {
-      const tool = toolInWorkspace(session, repository);
-      if (tool)
-        return {
-          code: "tool_in_repository",
-          message: `profile ${profile} has ${tool} in the tools of its sandbox, and that is in or around ${path}, where an agent could have changed it`,
-        };
-    }
+    const found = toolInParts(this.#parts, session);
+    if (found)
+      return {
+        code: "tool_in_repository",
+        message: `profile ${profile} has ${found.tool} in the tools of its sandbox, and that is in or around ${found.place}, where an agent could have changed it`,
+      };
     if (backend.needsAuthorization && allowMetered !== true)
       return {
         code: "metered_not_authorized",
@@ -126,7 +124,7 @@ export class Gate {
         code: "limit_reached",
         message: `profile ${profile} uses the plan of ${backend.name}, and its limit is reached`,
       };
-    const plan = this.#plans.get(backend.name);
+    const plan = this.#plans.get(accountOf(backend));
     if (plan) plan.used = true;
     return undefined;
   }
@@ -135,10 +133,10 @@ export class Gate {
   async #read(backend: ResolvedBackend): Promise<PlanUsage | undefined> {
     const usage = await (this.#options.readUsage ?? readPlanUsage)(backend);
     const below = usage?.below === true;
-    const plan = this.#plans.get(backend.name);
+    const plan = this.#plans.get(accountOf(backend));
     if (plan) plan.below &&= below;
     else
-      this.#plans.set(backend.name, {
+      this.#plans.set(accountOf(backend), {
         backend,
         used: false,
         below,
@@ -147,6 +145,10 @@ export class Gate {
     return usage;
   }
 }
+
+/** Backends with the same key share one plan and its limits. */
+const accountOf = ({ name, endpoint }: ResolvedBackend) =>
+  JSON.stringify(endpoint?.keyEnv ? { key: endpoint.keyEnv } : { name });
 
 interface Plan {
   backend: ResolvedBackend;
