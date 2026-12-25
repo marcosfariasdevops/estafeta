@@ -12,9 +12,9 @@ delete_head_branch = true
 enforce_admins = true
 agents = ["claude", "codex", "antigravity"]
 require_attribution = false
-own = [".github/workflows/ci.yml", "docs/testing.md", "scripts/check/docs.py", "scripts/dev/ci.sh", "scripts/dev/finish.sh", "scripts/hooks/pre-push"]
+own = [".github/workflows/ci.yml", "docs/testing.md", "scripts/check/docs.py", "scripts/check/review_tier.py", "scripts/check/secrets.sh", "scripts/dev/ci.sh", "scripts/dev/finish.sh", "scripts/hooks/pre-push"]
 
 [review]
-deep = ["package.json", "*tsconfig*.json", "*biome.json*", "*.npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", "schemas/*", "src/validation.ts", "src/paths.ts", "src/config/*", "src/policy/*", "src/telemetry/*", "src/input.ts", "src/contracts/*", "src/executor/*", "src/contracts/implement/*", "tests/hostile/*"]
+deep = ["package.json", "*tsconfig*.json", "*biome.json*", "*.npmrc", "pnpm-workspace.yaml", ".pnpmfile.*", "schemas/*", "src/validation.ts", "src/paths.ts", "src/config/*", "src/policy/*", "src/telemetry/*", "src/ledger/*", "src/input.ts", "src/contracts/*", "src/executor/*", "src/contracts/implement/*", "tests/hostile/*"]
 light = []
 skip = []

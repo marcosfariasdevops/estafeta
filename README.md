@@ -20,9 +20,10 @@ Copy [`examples/profiles.toml`](examples/profiles.toml) to `~/.config/estafeta/p
 estafeta validate                   # check the configuration
 estafeta validate fix-retries.toml  # and a contract, with its profiles and the privacy rules
 estafeta profiles                   # who can do the work, and how it is billed
+estafeta history --since 2026-12-01  # tokens, time and cost of the recorded runs, per profile
 ```
 
-`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. Both commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json) and [`cli-profiles`](schemas/cli-profiles.schema.json). When `profiles` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
+`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. `history` reads the local ledger, which stays empty until estafeta can run contracts; `--profile` and `--since` choose the runs, and a record that it cannot read is skipped with a warning. The commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json), [`cli-profiles`](schemas/cli-profiles.schema.json) and [`cli-history`](schemas/cli-history.schema.json). When `profiles` or `history` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
 
 ## Requirements
 

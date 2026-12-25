@@ -8,12 +8,14 @@ import type {
   ValidationReport,
 } from "../generated/schemas.ts";
 import { configFile } from "../paths.ts";
+import { missingPaths } from "../policy/privacy.ts";
+import { missingTools } from "../policy/protected.ts";
 import {
-  findRepository,
-  missingPaths,
-  refuseSession,
-} from "../policy/privacy.ts";
-import { missingTools, toolInWorkspace } from "../policy/protected.ts";
+  findRepositories,
+  type Part,
+  refuseParts,
+  toolInParts,
+} from "../policy/scope.ts";
 import { InputError, type Problem } from "../validation.ts";
 
 /** Checks the user's configuration and these contracts. */
@@ -81,21 +83,21 @@ function checkAgainst(
       "review",
     ]);
 
-  let repository: ReturnType<typeof findRepository> | undefined;
+  let parts: Part[] = [];
   try {
-    repository = findRepository(contract.cwd, contract);
+    parts = findRepositories(contract);
   } catch (error) {
     problems.push({ key: "cwd", message: (error as Error).message });
   }
   for (const [key, name, kind] of profiles)
     try {
       const session = resolveProfile(config, name, kind);
-      const refusal = repository && refuseSession(config, repository, session);
-      const tool = repository && toolInWorkspace(session, repository);
-      if (tool && (key === "profile" || name !== contract.profile))
+      const refusal = refuseParts(config, parts, session);
+      const found = toolInParts(parts, session);
+      if (found && (key === "profile" || name !== contract.profile))
         problems.push({
           key,
-          message: `${name} has ${tool} in the tools of its sandbox, and that is in or around the workspace, where an agent could have changed it`,
+          message: `${name} has ${found.tool} in the tools of its sandbox, and that is in or around ${found.place}, where an agent could have changed it`,
         });
       // a contract without review_profile has only one name to correct
       if (refusal && (key === "profile" || name !== contract.profile))
@@ -112,19 +114,18 @@ function checkAgainst(
             message: `"next-profile" needs a fallback, and ${name} has none`,
           });
         else if (
-          repository &&
-          fallbacks.every((next) => refuseSession(config, repository, next))
+          parts.length &&
+          fallbacks.every((next) => refuseParts(config, parts, next))
         )
           warnings.push({
             key: "on_fail",
             message: `privacy rules forbid every fallback of ${name} here`,
           });
         else if (
-          repository &&
+          parts.length &&
           fallbacks.every(
             (next) =>
-              refuseSession(config, repository, next) ||
-              toolInWorkspace(next, repository),
+              refuseParts(config, parts, next) || toolInParts(parts, next),
           )
         )
           warnings.push({

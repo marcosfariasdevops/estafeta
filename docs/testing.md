@@ -19,6 +19,8 @@ sh scripts/check/gate.sh
 
 Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The commits that are checked are those that git pushes. The checks that read the files run only when the checked-out commit is among them. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
 
+The secret scan reads every commit of the range, because a key that a later commit removes stays in the history. It looks for known key formats itself and runs gitleaks too when it is installed. CI installs the version that `ci.yml` pins, with its checksum. It names the commit and the file, never the key. Commit messages count too. There is no way to accept a false alarm of the built-in patterns: change the text, or the pattern in `scripts/check/secrets.sh`. A merge counts with everything that it brings, so key-like text on `dev` would fail every branch that merges it.
+
 ## Stack gate
 
 `scripts/check/stack.sh` needs Node (`engines.node` in `package.json`) and pnpm. It installs the locked dependencies and runs, in order:
@@ -56,6 +58,18 @@ A case marked with a reason is a known gap from [ai-jail-gaps.md](spikes/ai-jail
 | standard | `reviewer-standard` | application code and scripts |
 | deep | `reviewer-deep` | security, schemas, data formats, public API, build, CI, hooks, agent and forge scripts |
 
-Paths match `.standard.toml` `[review]` arrays first; a path above the request's tier wins. Unknown paths count as standard. After an approving verdict names a commit, the next round reviews only the diff since that commit at the tier of what changed, at least light. `skip` is available only when a repo configures `[review] skip`; it is off by default.
+A renamed file counts with its old path too. Paths match `.standard.toml` `[review]` arrays first; a path above the request's tier wins. Unknown paths count as standard. After an approving verdict names a commit, the next round reviews only the diff since that commit at the tier of what changed, at least light. `skip` is available only when a repo configures `[review] skip`; it is off by default.
 
 The gate posts a commit status `review` for the current head. A new push needs a new verdict. `scripts/dev/finish.sh` checks the same state before queuing auto-merge; branch protection enforces `check` and `review` on GitHub.
+
+### What the gate does not protect against
+
+Both workflows run as the pull request has them, and the rulesets ask only for the names `check` and `review`, not for who reports them. A pull request can therefore change a workflow, or add one, so that it reports success for both:
+
+- Someone who can push a branch to this repository can also set the status `review` directly.
+- A pull request from a fork has a token that can only read. That does not stop it: GitHub reports each job under its name without any permission, so a job named `check` or `review` that does nothing should count. This follows from how the rulesets are set and was not tried with a fork.
+- In both cases the author can also write the verdict, because the gate trusts reviews of the author, whatever access they have, and of collaborators.
+
+What holds is that someone with write access has to merge. Before that, read each change below `.github/` and `scripts/`, whose tier is always deep, and let the workflows of a new contributor run only after a look at them (the approval setting of Actions). `finish.sh` also asks the review gate again with the scripts of the local checkout, but it does not repeat `check`, and a verdict of the author passes there too.
+
+A `review` workflow that runs from the base branch (`pull_request_target`) would not close this, because any other job can use the same name. So the gate protects against mistakes, not against someone who wants to get around it. #54 is about who may give a verdict.

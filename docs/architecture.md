@@ -120,10 +120,26 @@ The jail has none of the programs in the user's home. `tools` of a sandbox polic
 
 Resolving a profile for a session kind (`locate`, `implement` or `review`) gives one session and its fallbacks:
 
-- **Billing.** Each session says how it is billed and whether it needs the caller's authorization: always for `metered`, and for `flat` unless `overflow` is `refuse`. Resolution only reports this; the executor enforces it. For a harness's own login the billing follows from the kind of login. A login that is missing, or that estafeta does not recognize, counts as `metered`.
+- **Billing.** Each session says how it is billed and whether it needs the caller's authorization: always for `metered`, and for `flat` unless `overflow` is `refuse`. Resolution only reports this; the executor enforces it (see [below](#may-a-session-open)). For a harness's own login the billing follows from the kind of login. A login that is missing, or that estafeta does not recognize, counts as `metered`.
 - **Fallbacks.** Each fallback is followed by its own fallbacks, and no profile appears twice. A cycle is an error.
 - **Skills.** Every rule that matches applies on top of the profile. A review session gets neither the skills of the profile nor those of a rule without `kinds`, only those of rules that name `review`. `exclude` wins over `active`, and `active` over `available`. The glob for `model` also matches the part after the last `/`, so `deepseek-*` covers `opencode-go/deepseek-v4.1-flash`.
 - **Endpoint.** The harness takes the first protocol it knows among those of the backend. OpenCode reaches its own services without one, and with a backend its model must start with `opencode-go/`, and Antigravity uses only its login.
+
+### May a session open?
+
+`Gate` in `src/executor/gate.ts` answers this before every session: the first, each fallback and the review. It is the only place that enforces these rules; the CLI and the MCP server pass the caller's authorization in. The first reason that holds refuses the session:
+
+| Code | Reason |
+| --- | --- |
+| `repository_unreadable` | git cannot read a repository of the scope, so nobody knows which privacy rules apply |
+| `provider_forbidden` | a [privacy rule](privacy.md) of the workspace, or of a submodule or nested clone in the scope, forbids the provider |
+| `tool_in_repository` | a tool of the sandbox lies in or around one of these repositories, where an agent could have changed it |
+| `metered_not_authorized` | the session can cost money, and the caller did not allow it |
+| `limit_reached` | the provider says that the limit of the `flat` plan is reached |
+
+A refusal is a `session_open` span without duration, with the code as its `error_code` and the profile in its context. A run without its first or its review session ends as `refused`; a fallback is skipped and counted in `estafeta.fallbacks_refused`.
+
+Only OpenCode Go has an endpoint for the usage of a plan, and only a backend with `key_env` can ask it. For any other plan, and when the endpoint does not answer, the limit is unknown: the session opens. The readings before each session and after the last one decide whether the cost of a plan that may overflow is known (`planStayedBelowLimit`, [ADR 0003](adr/0003-backends-and-billing.md#billing)).
 
 ## Traces
 
@@ -141,6 +157,37 @@ Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/stat
 - Known secrets are replaced by the word `redacted`, also inside names. Fields with a fixed set of values, times and currencies stay as they are. There is no field for prompts, model text, tool titles or error messages. The header holds the brief only when the run opts in.
 
 `src/telemetry/` has the recorder that writes these lines, the reader, and `summarize`, which builds the run summary ([`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json)) from them. A summary can therefore be built again from its trace. A time or a cost that nobody knows is `null` there. The costs come from the price table ([pricing.md](pricing.md)), and missing token counts can be estimated ([estimation.md](estimation.md)). In the summary of an interrupted run, all times and tokens are unknown. So are the retries, fallbacks, timeouts and observations, which only the `run` span holds, and the review outcome is absent. Rounds, tools, rate limits and exit codes count what was seen.
+
+`SessionUsage` in `src/executor/usage.ts` ends the turns of a session with what the harness said about them:
+
+- It turns the fields of each harness into the counts of ADR 0004. The total that the harness sends checks them: when the parts are more than the total, the fields mean something else than they did, and the numbers are left out. When they are less, the counts are lower bounds. Zeros mean that the harness does not know.
+- `model_usage` of Codex and Claude Code becomes one `model_call` per model, each at its own price. It has the hidden calls of Claude Code and the real numbers of a cancelled turn. Without it, the total of Claude Code is a lower bound.
+- `SessionLog` reads the calls of DeepSeek Harness, and those of its subagents, from its session log. The agent can write these files, so there is a limit for all the logs of one read, and reading lets timeouts and signals through. A log with another version, a broken one or one past the limit leaves the counts unknown.
+- The cost that the agent reports is the sum of the session, so each turn gets the difference.
+- What is still missing is estimated.
+
+Nothing calls it before the executor (#13).
+
+## Ledger
+
+`recordRun` in `src/ledger/ledger.ts` adds one line per run to `$XDG_STATE_HOME/estafeta/ledger/runs.jsonl` (by default under `~/.local/state`): the run summary, as `Recorder.finish` returns it. Nothing calls it before the executor (#13). Lines are only added, never changed, and only the user can read the file.
+
+| Field | Content |
+| --- | --- |
+| `schema_version` | Version of the record, 1 |
+| `run_id`, `trace`, `started_at` | The run, and the file name of its trace, which can be gone |
+| `status`, `error_code`, `review_outcome` | How it ended, without any text of the agent |
+| `context` | Contract, profile, harness, backend, billing, model, skills, and the versions used, the price table included |
+| `usage` | Tokens per metric, each with its sources |
+| `cost` | Metered, metered-equivalent and reported cost, and the part of the plan limits |
+| `seconds`, `output_tokens_per_second` | Times of the run and its phases |
+| `tools`, `permission_denials`, `rounds`, `observations` | What happened, in counts |
+| `reliability` | Retries, rate limits, timeouts, exit codes, and fallbacks taken or refused, such as a metered one without permission |
+
+The exact form is [`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json). There is no prompt in it: the brief is kept only in the trace, when the run opts in.
+
+`estafeta history` adds the records up per profile. A run that was recorded again counts once, as in its last record that is not `interrupted`. Tokens of different sources and money of different currencies stay apart, and it says in how many runs a number is unknown. A record of a newer estafeta, or one that cannot be read, is skipped with a warning and stays in the file. When the format changes, `history` keeps reading the older versions.
+
 
 ## Glossary
 
