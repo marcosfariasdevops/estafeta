@@ -160,7 +160,7 @@ Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/stat
 
 The exact form is [`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json). There is no prompt in it: the brief is kept only in the trace, when the run opts in.
 
-`estafeta history` adds the records up per profile. Tokens of different sources and money of different currencies stay apart, and it says in how many runs a number is unknown. A record of a newer estafeta, or one that cannot be read, is skipped with a warning and stays in the file. When the format changes, `history` keeps reading the older versions.
+`estafeta history` adds the records up per profile. A run that was recorded again counts once, as in its last record. Tokens of different sources and money of different currencies stay apart, and it says in how many runs a number is unknown. A record of a newer estafeta, or one that cannot be read, is skipped with a warning and stays in the file. When the format changes, `history` keeps reading the older versions.
 
 ## Glossary
 

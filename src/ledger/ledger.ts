@@ -10,7 +10,7 @@ import {
 import { dirname, join } from "node:path";
 import type { RunSummary } from "../generated/schemas.ts";
 import { stateDir } from "../paths.ts";
-import { check, InputError } from "../validation.ts";
+import { check, InputError, type Problem } from "../validation.ts";
 
 /** The version of the records that this estafeta writes, and the newest that it reads. */
 const version = 1;
@@ -28,8 +28,8 @@ export const ledgerFile = () => join(stateDir(), "ledger", "runs.jsonl");
  * changed. The secrets are already gone: the recorder cleans what it writes.
  */
 export function recordRun(summary: RunSummary, file = ledgerFile()): void {
-  const problems = check("run-summary", summary, { trusted: true });
-  if (problems.length) throw new InputError("ledger", problems);
+  const problem = problemOf(summary, true);
+  if (problem) throw new InputError("ledger", [problem]);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const fd = openSync(file, "a+", 0o600);
   try {
@@ -68,6 +68,20 @@ export function readLedger(file = ledgerFile()): Ledger {
   return ledger;
 }
 
+/** What is wrong with a record. The writer and the reader ask the same. */
+function problemOf(record: RunSummary, trusted: boolean): Problem | undefined {
+  const [problem] = check("run-summary", record, { trusted });
+  if (problem) return problem;
+  const { started_at: time } = record;
+  const parsed = new Date(time);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString() === time
+    ? undefined
+    : {
+        key: "started_at",
+        message: "must be a UTC time such as 2026-12-24T10:00:00.000Z",
+      };
+}
+
 /** The record of a line, or why it cannot be used. */
 function parseRecord(line: string): RunSummary | string {
   let record: RunSummary;
@@ -80,9 +94,8 @@ function parseRecord(line: string): RunSummary | string {
   const found: unknown = record?.schema_version;
   if (typeof found === "number" && found > version)
     return `has schema_version ${found}, from a newer estafeta`;
-  const [problem] = check("run-summary", record, { trusted: false });
-  if (problem) return [problem.key, problem.message].filter(Boolean).join(": ");
-  if (Number.isNaN(Date.parse(record.started_at)))
-    return "started_at: is not a time";
-  return record;
+  const problem = problemOf(record, false);
+  return problem
+    ? [problem.key, problem.message].filter(Boolean).join(": ")
+    : record;
 }

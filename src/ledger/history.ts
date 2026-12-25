@@ -5,6 +5,7 @@ import type {
   ProfileHistory,
   RunSummary,
   SecondTotal,
+  Sum,
   TokenCount,
   TokenTotal,
 } from "../generated/schemas.ts";
@@ -24,11 +25,15 @@ export function history(
   { profile, since }: Filter = {},
 ): History {
   const groups = new Map<string, RunSummary[]>();
-  for (const record of records) {
+  // a run that was recorded again, such as after a crash, counts once
+  const runs = new Map(records.map((record) => [record.run_id, record]));
+  for (const record of runs.values()) {
     const name = record.context["estafeta.profile"];
     if (profile !== undefined && name !== profile) continue;
     if (since && Date.parse(record.started_at) < since.getTime()) continue;
-    groups.set(name, [...(groups.get(name) ?? []), record]);
+    const group = groups.get(name);
+    if (group) group.push(record);
+    else groups.set(name, [record]);
   }
   return {
     version: 1,
@@ -96,8 +101,7 @@ function addTokens(counts: (TokenCount | undefined)[]): TokenTotal {
     const [first, ...others] = count.sources;
     const source =
       !first || first === "unknown" || others.length ? "mixed" : first;
-    total[source] = (total[source] ?? 0) + count.value;
-    if (count.lower_bound) total.lower_bound = true;
+    total[source] = add(total[source], count.value, count.lower_bound);
   }
   return total;
 }
@@ -115,18 +119,22 @@ function addMoney(
 ): MoneyTotal {
   const total: MoneyTotal = { amounts: {}, unknown_runs: 0 };
   for (const { amount, currency } of costs) {
-    if (!amount || (amount.value && !currency)) {
-      total.unknown_runs++;
-      continue;
-    }
-    if (amount.lower_bound) total.lower_bound = true;
-    if (amount.value && currency)
-      total.amounts[currency] = withoutNoise(
-        (total.amounts[currency] ?? 0) + amount.value,
+    if (amount?.value === 0 && !amount.lower_bound) continue;
+    if (amount && currency)
+      total.amounts[currency] = add(
+        total.amounts[currency],
+        amount.value,
+        amount.lower_bound,
       );
+    else total.unknown_runs++;
   }
   return total;
 }
+
+const add = (sum: Sum | undefined, value: number, lower?: boolean): Sum => ({
+  value: withoutNoise((sum?.value ?? 0) + value),
+  ...((lower || sum?.lower_bound) && { lower_bound: true }),
+});
 
 /** Hides the noise of adding fractions. */
 const withoutNoise = (value: number) => Number(value.toFixed(12));
@@ -182,9 +190,10 @@ export function formatHistory({ ledger, profiles }: History): string {
 
 function showTokens(total: TokenTotal): string {
   return show(
-    sources.flatMap((source) =>
-      total[source] === undefined ? [] : `${total[source]} ${source}`,
-    ),
+    sources.flatMap((source) => {
+      const sum = total[source];
+      return sum ? `${bound(sum)}${sum.value} ${source}` : [];
+    }),
     total,
   );
 }
@@ -192,22 +201,25 @@ function showTokens(total: TokenTotal): string {
 function showMoney(total: MoneyTotal): string {
   return show(
     Object.entries(total.amounts).map(
-      ([currency, value]) => `${currency} ${Number(value.toFixed(4))}`,
+      ([currency, sum]) => `${bound(sum)}${currency} ${money(sum.value)}`,
     ),
     total,
   );
 }
 
+/** Four decimals, or two digits of a smaller amount. */
+const money = (value: number) =>
+  Number(value < 0.001 ? value.toPrecision(2) : value.toFixed(4));
+
+const bound = ({ lower_bound }: Sum) => (lower_bound ? ">=" : "");
+
 /** What is known, and in how many runs it is not. */
 function show(
   parts: string[],
-  {
-    unknown_runs,
-    lower_bound,
-  }: { unknown_runs: number; lower_bound?: boolean },
+  { unknown_runs: unknown }: { unknown_runs: number },
 ): string {
-  const known = `${lower_bound ? ">=" : ""}${parts.join(", ") || "0"}`;
-  const unknown = `${unknown_runs} ${unknown_runs === 1 ? "run" : "runs"} unknown`;
-  if (!unknown_runs) return known;
-  return parts.length || lower_bound ? `${known}, ${unknown}` : unknown;
+  const missing = unknown
+    ? [`${unknown} ${unknown === 1 ? "run" : "runs"} unknown`]
+    : [];
+  return [...parts, ...missing].join(", ") || "0";
 }

@@ -7,14 +7,19 @@
   "additionalProperties": false,
   "required": ["version", "ledger", "profiles", "skipped"],
   "properties": {
-    "version": { "$ref": "common.schema.json#/$defs/version" },
-    "ledger": { "description": "The file with the records.", "type": "string" },
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "ledger": {
+      "description": "The file with the records.",
+      "type": "string"
+    },
     "since": {
       "description": "Only runs that started at this time or later.",
       "type": "string"
     },
     "profiles": {
-      "description": "Sorted by name. A run counts for the profile in its record.",
+      "description": "Sorted by name. A run counts for the profile in its record, and once: the last record with its id is the one.",
       "type": "array",
       "items": {
         "title": "ProfileHistory",
@@ -30,15 +35,25 @@
           "cost"
         ],
         "properties": {
-          "profile": { "type": "string" },
-          "runs": { "type": "integer" },
+          "profile": {
+            "type": "string"
+          },
+          "runs": {
+            "type": "integer"
+          },
           "statuses": {
             "description": "How many runs ended with each status.",
             "type": "object",
-            "propertyNames": { "$ref": "common.schema.json#/$defs/runStatus" },
-            "additionalProperties": { "type": "integer" }
+            "propertyNames": {
+              "$ref": "common.schema.json#/$defs/runStatus"
+            },
+            "additionalProperties": {
+              "type": "integer"
+            }
           },
-          "last_started_at": { "type": "string" },
+          "last_started_at": {
+            "type": "string"
+          },
           "tokens": {
             "title": "TokenTotals",
             "type": "object",
@@ -51,11 +66,21 @@
               "reasoning"
             ],
             "properties": {
-              "input": { "$ref": "#/$defs/tokens" },
-              "output": { "$ref": "#/$defs/tokens" },
-              "cache_read": { "$ref": "#/$defs/tokens" },
-              "cache_write": { "$ref": "#/$defs/tokens" },
-              "reasoning": { "$ref": "#/$defs/tokens" }
+              "input": {
+                "$ref": "#/$defs/tokens"
+              },
+              "output": {
+                "$ref": "#/$defs/tokens"
+              },
+              "cache_read": {
+                "$ref": "#/$defs/tokens"
+              },
+              "cache_write": {
+                "$ref": "#/$defs/tokens"
+              },
+              "reasoning": {
+                "$ref": "#/$defs/tokens"
+              }
             }
           },
           "seconds": {
@@ -64,10 +89,18 @@
             "additionalProperties": false,
             "required": ["wall", "session", "model", "tool"],
             "properties": {
-              "wall": { "$ref": "#/$defs/seconds" },
-              "session": { "$ref": "#/$defs/seconds" },
-              "model": { "$ref": "#/$defs/seconds" },
-              "tool": { "$ref": "#/$defs/seconds" }
+              "wall": {
+                "$ref": "#/$defs/seconds"
+              },
+              "session": {
+                "$ref": "#/$defs/seconds"
+              },
+              "model": {
+                "$ref": "#/$defs/seconds"
+              },
+              "tool": {
+                "$ref": "#/$defs/seconds"
+              }
             }
           },
           "cost": {
@@ -76,8 +109,12 @@
             "additionalProperties": false,
             "required": ["metered", "metered_equivalent"],
             "properties": {
-              "metered": { "$ref": "#/$defs/money" },
-              "metered_equivalent": { "$ref": "#/$defs/money" }
+              "metered": {
+                "$ref": "#/$defs/money"
+              },
+              "metered_equivalent": {
+                "$ref": "#/$defs/money"
+              }
             }
           }
         }
@@ -92,8 +129,12 @@
         "additionalProperties": false,
         "required": ["line", "message"],
         "properties": {
-          "line": { "type": "integer" },
-          "message": { "type": "string" }
+          "line": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
         }
       }
     }
@@ -111,12 +152,21 @@
       "additionalProperties": false,
       "required": ["unknown_runs"],
       "properties": {
-        "reported": { "type": "integer" },
-        "backend": { "type": "integer" },
-        "estimated": { "type": "integer" },
-        "mixed": { "type": "integer" },
-        "unknown_runs": { "$ref": "#/$defs/unknownRuns" },
-        "lower_bound": { "const": true }
+        "reported": {
+          "$ref": "#/$defs/sum"
+        },
+        "backend": {
+          "$ref": "#/$defs/sum"
+        },
+        "estimated": {
+          "$ref": "#/$defs/sum"
+        },
+        "mixed": {
+          "$ref": "#/$defs/sum"
+        },
+        "unknown_runs": {
+          "$ref": "#/$defs/unknownRuns"
+        }
       }
     },
     "seconds": {
@@ -125,8 +175,12 @@
       "additionalProperties": false,
       "required": ["value", "unknown_runs"],
       "properties": {
-        "value": { "type": "number" },
-        "unknown_runs": { "$ref": "#/$defs/unknownRuns" }
+        "value": {
+          "type": "number"
+        },
+        "unknown_runs": {
+          "$ref": "#/$defs/unknownRuns"
+        }
       }
     },
     "money": {
@@ -138,11 +192,31 @@
         "amounts": {
           "description": "Per currency. A run that cost nothing adds none.",
           "type": "object",
-          "propertyNames": { "$ref": "common.schema.json#/$defs/currency" },
-          "additionalProperties": { "type": "number" }
+          "propertyNames": {
+            "$ref": "common.schema.json#/$defs/currency"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/sum"
+          }
         },
-        "unknown_runs": { "$ref": "#/$defs/unknownRuns" },
-        "lower_bound": { "const": true }
+        "unknown_runs": {
+          "$ref": "#/$defs/unknownRuns"
+        }
+      }
+    },
+    "sum": {
+      "title": "Sum",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": {
+        "value": {
+          "type": "number"
+        },
+        "lower_bound": {
+          "description": "The real number can be higher.",
+          "const": true
+        }
       }
     }
   }

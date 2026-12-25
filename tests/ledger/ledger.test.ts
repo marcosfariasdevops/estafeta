@@ -83,6 +83,11 @@ test("a wrong record is refused and nothing is written", () => {
     () => recordRun({ ...run(), rounds: -1 }, file),
     /ledger: rounds: /,
   );
+  for (const started_at of ["yesterday", "1", "Dec 24 2026"])
+    assert.throws(
+      () => recordRun({ ...run(), started_at }, file),
+      /ledger: started_at: /,
+    );
   assert.equal(existsSync(file), false);
 });
 
@@ -125,10 +130,12 @@ test("a newer or broken record is skipped and never rewritten", () => {
   assert.match(skipped[0]?.message ?? "", /newer estafeta/);
   assert.match(skipped[1]?.message ?? "", /not valid JSON/);
   assert.match(skipped[3]?.message ?? "", /rounds/);
-  assert.match(skipped[5]?.message ?? "", /started_at: is not a time/);
+  assert.match(skipped[5]?.message ?? "", /started_at: must be a UTC time/);
   assert.equal(readFileSync(file, "utf8"), before);
 });
 
 test("without a ledger there are no records", () => {
   assert.deepEqual(readLedger(fresh()), { records: [], skipped: [] });
+  // another error is not an empty ledger
+  assert.throws(() => readLedger(root), /EISDIR/);
 });

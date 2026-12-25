@@ -222,7 +222,7 @@ export interface History {
    */
   since?: string;
   /**
-   * Sorted by name. A run counts for the profile in its record.
+   * Sorted by name. A run counts for the profile in its record, and once: the last record with its id is the one.
    */
   profiles: ProfileHistory[];
   /**
@@ -255,14 +255,20 @@ export interface TokenTotals {
  * The tokens of the runs per source. A run whose turns had several sources is in mixed.
  */
 export interface TokenTotal {
-  reported?: number;
-  backend?: number;
-  estimated?: number;
-  mixed?: number;
+  reported?: Sum;
+  backend?: Sum;
+  estimated?: Sum;
+  mixed?: Sum;
   /**
    * Runs that are not in the total, because nobody knows their number.
    */
   unknown_runs: number;
+}
+export interface Sum {
+  value: number;
+  /**
+   * The real number can be higher.
+   */
   lower_bound?: true;
 }
 export interface SecondTotals {
@@ -287,13 +293,12 @@ export interface MoneyTotal {
    * Per currency. A run that cost nothing adds none.
    */
   amounts: {
-    [k: string]: number;
+    [k: string]: Sum;
   };
   /**
    * Runs that are not in the total, because nobody knows their number.
    */
   unknown_runs: number;
-  lower_bound?: true;
 }
 export interface SkippedRecord {
   line: number;

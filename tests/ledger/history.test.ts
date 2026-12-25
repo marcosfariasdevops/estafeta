@@ -14,13 +14,14 @@ const count = (value: number, source = "reported", more = {}) => ({
   ...more,
 });
 const unknown = { sources: ["unknown"] };
+let runs = 0;
 
 /** A record of the ledger; checked, so that a wrong one fails here. */
 function run(change: Record<string, unknown> = {}, profile = "daily") {
   const none = { jail_start: 1, adapter_start: 1, session_open: 1 };
   const record = {
     schema_version: 1,
-    run_id: "r",
+    run_id: `r-${++runs}`,
     trace: "r.jsonl",
     started_at: "2026-12-24T10:00:00.000Z",
     status: "succeeded",
@@ -39,8 +40,8 @@ function run(change: Record<string, unknown> = {}, profile = "daily") {
     usage: {
       input: count(100),
       output: count(10),
-      cache_read: count(0),
-      cache_write: count(0),
+      cache_read: count(3),
+      cache_write: count(4),
       reasoning: unknown,
     },
     cost: {
@@ -78,9 +79,12 @@ function run(change: Record<string, unknown> = {}, profile = "daily") {
 const usage = (input: object) => ({
   usage: { input, output: count(1) },
 });
-const cost = (metered: object | null, currency = "USD") => ({
+const cost = (
+  metered: object | null,
+  ...[currency]: (string | undefined)[]
+) => ({
   cost: {
-    currency,
+    ...(currency && { currency }),
     metered,
     metered_equivalent: null,
     reported: null,
@@ -118,12 +122,22 @@ test("the runs are added up per profile", () => {
   const [daily] = found.profiles;
   assert.deepEqual(daily?.statuses, { succeeded: 1, failed: 1 });
   assert.equal(daily?.last_started_at, "2026-12-25T00:00:00.000Z");
-  assert.deepEqual(daily?.tokens.input, { reported: 200, unknown_runs: 0 });
+  assert.deepEqual(daily?.tokens.input, {
+    reported: { value: 200 },
+    unknown_runs: 0,
+  });
+  assert.deepEqual(daily?.tokens.cache_read.reported, { value: 6 });
+  assert.deepEqual(daily?.tokens.cache_write.reported, { value: 8 });
   assert.deepEqual(daily?.tokens.reasoning, { unknown_runs: 2 });
-  assert.deepEqual(daily?.seconds.wall, { value: 40, unknown_runs: 0 });
+  assert.deepEqual(daily?.seconds, {
+    wall: { value: 40, unknown_runs: 0 },
+    session: { value: 30, unknown_runs: 0 },
+    model: { value: 20, unknown_runs: 0 },
+    tool: { value: 4, unknown_runs: 0 },
+  });
   assert.deepEqual(daily?.cost, {
     metered: { amounts: {}, unknown_runs: 0 },
-    metered_equivalent: { amounts: { USD: 0.2 }, unknown_runs: 0 },
+    metered_equivalent: { amounts: { USD: { value: 0.2 } }, unknown_runs: 0 },
   });
   assert.equal(found.skipped.length, 1);
 });
@@ -137,26 +151,27 @@ test("tokens of different sources are not mixed", () => {
     run(usage(unknown)),
   ).tokens;
   assert.deepEqual(input, {
-    reported: 1,
-    backend: 2,
-    estimated: 4,
-    mixed: 8,
+    reported: { value: 1 },
+    backend: { value: 2 },
+    estimated: { value: 4, lower_bound: true },
+    mixed: { value: 8 },
     unknown_runs: 1,
-    lower_bound: true,
   });
 });
 
 test("money of different currencies is not added", () => {
   const { metered } = totals(
-    run(cost({ value: 0.1 })),
-    run(cost({ value: 0.2, lower_bound: true })),
+    run(cost({ value: 0.1 }, "USD")),
+    run(cost({ value: 0.2, lower_bound: true }, "USD")),
     run(cost({ value: 3 }, "BRL")),
     run(cost(null)),
+    // money without a currency is not known, and nothing at all is
+    run(cost({ value: 1 }, undefined)),
+    run(cost({ value: 0 }, undefined)),
   ).cost;
   assert.deepEqual(metered, {
-    amounts: { USD: 0.3, BRL: 3 },
-    unknown_runs: 1,
-    lower_bound: true,
+    amounts: { USD: { value: 0.3, lower_bound: true }, BRL: { value: 3 } },
+    unknown_runs: 2,
   });
 });
 
@@ -179,6 +194,24 @@ test("a run without a turn used nothing; an interrupted one is unknown", () => {
   assert.equal(crashed.tokens.input.unknown_runs, 1);
   assert.equal(crashed.seconds.wall.unknown_runs, 1);
   assert.equal(crashed.cost.metered.unknown_runs, 1);
+});
+
+test("a run that was recorded twice counts once, as it was at last", () => {
+  const first = run({ status: "interrupted" });
+  const last = { ...run(), run_id: first.run_id };
+  const { runs: found, statuses } = totals(first, last);
+  assert.deepEqual([found, statuses], [1, { succeeded: 1 }]);
+});
+
+test("a long ledger is added up quickly", () => {
+  const record = run();
+  const records = Array.from({ length: 50_000 }, (_, i) => ({
+    ...record,
+    run_id: `r${i}`,
+  }));
+  const start = performance.now();
+  assert.equal(totals(...records).runs, 50_000);
+  assert.ok(performance.now() - start < 3000);
 });
 
 test("the runs can be filtered by profile and time", () => {
@@ -218,7 +251,7 @@ test("the table shows sources, bounds and unknown runs", () => {
           run(usage(count(1200))),
           run(usage(count(30, "estimated", { lower_bound: true }))),
           run(usage(unknown)),
-          run(cost({ value: 0.25 })),
+          run(cost({ value: 0.25 }, "USD")),
         ],
         skipped: [],
       },
@@ -232,11 +265,19 @@ test("the table shows sources, bounds and unknown runs", () => {
   );
   assert.match(
     row ?? "",
-    /^daily +4 +4 +>=1300 reported, 30 estimated, 1 run unknown /,
+    /^daily +4 +4 +1300 reported, >=30 estimated, 1 run unknown +3 reported, 3 runs unknown /,
   );
   assert.match(row ?? "", / USD 0\.25 +USD 0\.3, 1 run unknown$/);
   assert.equal(
     formatHistory(history({ records: [], skipped: [] }, "/l")),
     "No runs in /l\n",
+  );
+});
+
+test("a small cost is not shown as nothing", () => {
+  const records = [run(cost({ value: 0.0000123 }, "USD"))];
+  assert.match(
+    formatHistory(history({ records, skipped: [] }, "/ledger")),
+    / USD 0\.000012 /,
   );
 });
