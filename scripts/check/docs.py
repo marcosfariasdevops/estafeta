@@ -29,7 +29,7 @@ def main() -> int:
     root = Path(__file__).resolve().parents[2]
     bad = 0
     for path in sorted(root.rglob("*.md")):
-        if any(part in SKIP_DIRS for part in path.parts):
+        if any(part in SKIP_DIRS for part in path.relative_to(root).parts):
             continue
         text = path.read_text(errors="replace")
         fence = None

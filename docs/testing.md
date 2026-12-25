@@ -17,7 +17,7 @@ python3 scripts/check/standard.py
 sh scripts/check/gate.sh
 ```
 
-Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
+Hooks in `scripts/hooks/` scan for secrets and check the header on commit, and run all the checks above on push. The commits that are checked are those that git pushes. The checks that read the files run only when the checked-out commit is among them. The push includes the stack gate, even for a change to docs only, so it needs Node and pnpm; `setup.sh` does not check for them. `git push --no-verify` bypasses hooks, not CI.
 
 The secret scan reads every commit of the range, because a key that a later commit removes stays in the history. It looks for known key formats itself and runs gitleaks too when it is installed. CI installs the version that `ci.yml` pins, with its checksum. It names the commit and the file, never the key. Commit messages count too. There is no way to accept a false alarm of the built-in patterns: change the text, or the pattern in `scripts/check/secrets.sh`. A merge counts with everything that it brings, so key-like text on `dev` would fail every branch that merges it.
 
