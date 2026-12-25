@@ -192,6 +192,7 @@ export type ToolKind =
   "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
 
 export interface Schemas {
+  "cli-history.schema.json": History;
   "cli-profiles.schema.json": ProfileList;
   "cli-validate.schema.json": ValidationReport;
   "config.schema.json": Config;
@@ -203,6 +204,100 @@ export interface Schemas {
   "result-locate.schema.json": LocateResult;
   "run-summary.schema.json": RunSummary;
   "trace.schema.json": TraceRecord;
+}
+/**
+ * Output of estafeta history --json: the runs of the ledger, added up per profile.
+ */
+export interface History {
+  /**
+   * Version of the format.
+   */
+  version: 1;
+  /**
+   * The file with the records.
+   */
+  ledger: string;
+  /**
+   * Only runs that started at this time or later.
+   */
+  since?: string;
+  /**
+   * Sorted by name. A run counts for the profile in its record.
+   */
+  profiles: ProfileHistory[];
+  /**
+   * Lines of the ledger that this estafeta cannot use.
+   */
+  skipped: SkippedRecord[];
+}
+export interface ProfileHistory {
+  profile: string;
+  runs: number;
+  /**
+   * How many runs ended with each status.
+   */
+  statuses: {
+    [k: string]: number;
+  };
+  last_started_at: string;
+  tokens: TokenTotals;
+  seconds: SecondTotals;
+  cost: CostHistory;
+}
+export interface TokenTotals {
+  input: TokenTotal;
+  output: TokenTotal;
+  cache_read: TokenTotal;
+  cache_write: TokenTotal;
+  reasoning: TokenTotal;
+}
+/**
+ * The tokens of the runs per source. A run whose turns had several sources is in mixed.
+ */
+export interface TokenTotal {
+  reported?: number;
+  backend?: number;
+  estimated?: number;
+  mixed?: number;
+  /**
+   * Runs that are not in the total, because nobody knows their number.
+   */
+  unknown_runs: number;
+  lower_bound?: true;
+}
+export interface SecondTotals {
+  wall: SecondTotal;
+  session: SecondTotal;
+  model: SecondTotal;
+  tool: SecondTotal;
+}
+export interface SecondTotal {
+  value: number;
+  /**
+   * Runs that are not in the total, because nobody knows their number.
+   */
+  unknown_runs: number;
+}
+export interface CostHistory {
+  metered: MoneyTotal;
+  metered_equivalent: MoneyTotal;
+}
+export interface MoneyTotal {
+  /**
+   * Per currency. A run that cost nothing adds none.
+   */
+  amounts: {
+    [k: string]: number;
+  };
+  /**
+   * Runs that are not in the total, because nobody knows their number.
+   */
+  unknown_runs: number;
+  lower_bound?: true;
+}
+export interface SkippedRecord {
+  line: number;
+  message: string;
 }
 /**
  * Output of estafeta profiles --json.

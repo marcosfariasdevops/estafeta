@@ -142,6 +142,26 @@ Each run writes `$XDG_STATE_HOME/estafeta/traces/<run-id>.jsonl` (`~/.local/stat
 
 `src/telemetry/` has the recorder that writes these lines, the reader, and `summarize`, which builds the run summary ([`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json)) from them. A summary can therefore be built again from its trace. A time or a cost that nobody knows is `null` there. The costs come from the price table ([pricing.md](pricing.md)), and missing token counts can be estimated ([estimation.md](estimation.md)). In the summary of an interrupted run, all times and tokens are unknown. So are the retries, fallbacks, timeouts and observations, which only the `run` span holds, and the review outcome is absent. Rounds, tools, rate limits and exit codes count what was seen.
 
+## Ledger
+
+`recordRun` in `src/ledger/ledger.ts` adds one line per run to `$XDG_STATE_HOME/estafeta/ledger/runs.jsonl` (by default under `~/.local/state`): the run summary, as `Recorder.finish` returns it. Nothing calls it before the executor (#13). Lines are only added, never changed, and only the user can read the file.
+
+| Field | Content |
+| --- | --- |
+| `schema_version` | Version of the record, 1 |
+| `run_id`, `trace`, `started_at` | The run, and the file name of its trace, which can be gone |
+| `status`, `error_code`, `review_outcome` | How it ended, without any text of the agent |
+| `context` | Contract, profile, harness, backend, billing, model, skills, and the versions used, the price table included |
+| `usage` | Tokens per metric, each with its sources |
+| `cost` | Metered, metered-equivalent and reported cost, and the part of the plan limits |
+| `seconds`, `output_tokens_per_second` | Times of the run and its phases |
+| `tools`, `permission_denials`, `rounds`, `observations` | What happened, in counts |
+| `reliability` | Retries, rate limits, timeouts, exit codes, and fallbacks taken or refused, such as a metered one without permission |
+
+The exact form is [`schemas/run-summary.schema.json`](../schemas/run-summary.schema.json). There is no prompt in it: the brief is kept only in the trace, when the run opts in.
+
+`estafeta history` adds the records up per profile. Tokens of different sources and money of different currencies stay apart, and it says in how many runs a number is unknown. A record of a newer estafeta, or one that cannot be read, is skipped with a warning and stays in the file. When the format changes, `history` keeps reading the older versions.
+
 ## Glossary
 
 ### Work

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/cli-history.schema.json",
+  "title": "History",
+  "description": "Output of estafeta history --json: the runs of the ledger, added up per profile.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "ledger", "profiles", "skipped"],
+  "properties": {
+    "version": { "$ref": "common.schema.json#/$defs/version" },
+    "ledger": { "description": "The file with the records.", "type": "string" },
+    "since": {
+      "description": "Only runs that started at this time or later.",
+      "type": "string"
+    },
+    "profiles": {
+      "description": "Sorted by name. A run counts for the profile in its record.",
+      "type": "array",
+      "items": {
+        "title": "ProfileHistory",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile",
+          "runs",
+          "statuses",
+          "last_started_at",
+          "tokens",
+          "seconds",
+          "cost"
+        ],
+        "properties": {
+          "profile": { "type": "string" },
+          "runs": { "type": "integer" },
+          "statuses": {
+            "description": "How many runs ended with each status.",
+            "type": "object",
+            "propertyNames": { "$ref": "common.schema.json#/$defs/runStatus" },
+            "additionalProperties": { "type": "integer" }
+          },
+          "last_started_at": { "type": "string" },
+          "tokens": {
+            "title": "TokenTotals",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "input",
+              "output",
+              "cache_read",
+              "cache_write",
+              "reasoning"
+            ],
+            "properties": {
+              "input": { "$ref": "#/$defs/tokens" },
+              "output": { "$ref": "#/$defs/tokens" },
+              "cache_read": { "$ref": "#/$defs/tokens" },
+              "cache_write": { "$ref": "#/$defs/tokens" },
+              "reasoning": { "$ref": "#/$defs/tokens" }
+            }
+          },
+          "seconds": {
+            "title": "SecondTotals",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["wall", "session", "model", "tool"],
+            "properties": {
+              "wall": { "$ref": "#/$defs/seconds" },
+              "session": { "$ref": "#/$defs/seconds" },
+              "model": { "$ref": "#/$defs/seconds" },
+              "tool": { "$ref": "#/$defs/seconds" }
+            }
+          },
+          "cost": {
+            "title": "CostHistory",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["metered", "metered_equivalent"],
+            "properties": {
+              "metered": { "$ref": "#/$defs/money" },
+              "metered_equivalent": { "$ref": "#/$defs/money" }
+            }
+          }
+        }
+      }
+    },
+    "skipped": {
+      "description": "Lines of the ledger that this estafeta cannot use.",
+      "type": "array",
+      "items": {
+        "title": "SkippedRecord",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["line", "message"],
+        "properties": {
+          "line": { "type": "integer" },
+          "message": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "unknownRuns": {
+      "description": "Runs that are not in the total, because nobody knows their number.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "tokens": {
+      "title": "TokenTotal",
+      "description": "The tokens of the runs per source. A run whose turns had several sources is in mixed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unknown_runs"],
+      "properties": {
+        "reported": { "type": "integer" },
+        "backend": { "type": "integer" },
+        "estimated": { "type": "integer" },
+        "mixed": { "type": "integer" },
+        "unknown_runs": { "$ref": "#/$defs/unknownRuns" },
+        "lower_bound": { "const": true }
+      }
+    },
+    "seconds": {
+      "title": "SecondTotal",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "unknown_runs"],
+      "properties": {
+        "value": { "type": "number" },
+        "unknown_runs": { "$ref": "#/$defs/unknownRuns" }
+      }
+    },
+    "money": {
+      "title": "MoneyTotal",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amounts", "unknown_runs"],
+      "properties": {
+        "amounts": {
+          "description": "Per currency. A run that cost nothing adds none.",
+          "type": "object",
+          "propertyNames": { "$ref": "common.schema.json#/$defs/currency" },
+          "additionalProperties": { "type": "number" }
+        },
+        "unknown_runs": { "$ref": "#/$defs/unknownRuns" },
+        "lower_bound": { "const": true }
+      }
+    }
+  }
+}
