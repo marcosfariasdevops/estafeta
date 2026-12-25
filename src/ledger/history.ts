@@ -26,7 +26,11 @@ export function history(
 ): History {
   const groups = new Map<string, RunSummary[]>();
   // a run that was recorded again, such as after a crash, counts once
-  const runs = new Map(records.map((record) => [record.run_id, record]));
+  const runs = new Map<string, RunSummary>();
+  // who found it interrupted knows less than who saw it end
+  for (const record of records)
+    if (record.status !== "interrupted" || !runs.has(record.run_id))
+      runs.set(record.run_id, record);
   for (const record of runs.values()) {
     const name = record.context["estafeta.profile"];
     if (profile !== undefined && name !== profile) continue;

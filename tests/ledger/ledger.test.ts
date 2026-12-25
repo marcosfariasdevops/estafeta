@@ -83,6 +83,11 @@ test("a wrong record is refused and nothing is written", () => {
     () => recordRun({ ...run(), rounds: -1 }, file),
     /ledger: rounds: /,
   );
+  // with everything that is wrong
+  assert.throws(
+    () => recordRun({ ...run(), rounds: -1, run_id: "?" }, file),
+    /run_id[\s\S]*rounds|rounds[\s\S]*run_id/,
+  );
   for (const started_at of ["yesterday", "1", "Dec 24 2026"])
     assert.throws(
       () => recordRun({ ...run(), started_at }, file),

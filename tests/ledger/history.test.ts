@@ -106,6 +106,7 @@ test("the runs are added up per profile", () => {
         run({}, "z"),
         run(),
         run({ status: "failed", started_at: "2026-12-25T00:00:00.000Z" }),
+        run({ status: "failed", started_at: "2026-12-23T00:00:00.000Z" }),
       ],
       skipped: [{ line: 4, message: "is not valid JSON" }],
     },
@@ -115,29 +116,29 @@ test("the runs are added up per profile", () => {
   assert.deepEqual(
     found.profiles.map(({ profile, runs }) => [profile, runs]),
     [
-      ["daily", 2],
+      ["daily", 3],
       ["z", 1],
     ],
   );
   const [daily] = found.profiles;
-  assert.deepEqual(daily?.statuses, { succeeded: 1, failed: 1 });
+  assert.deepEqual(daily?.statuses, { succeeded: 1, failed: 2 });
   assert.equal(daily?.last_started_at, "2026-12-25T00:00:00.000Z");
   assert.deepEqual(daily?.tokens.input, {
-    reported: { value: 200 },
+    reported: { value: 300 },
     unknown_runs: 0,
   });
-  assert.deepEqual(daily?.tokens.cache_read.reported, { value: 6 });
-  assert.deepEqual(daily?.tokens.cache_write.reported, { value: 8 });
-  assert.deepEqual(daily?.tokens.reasoning, { unknown_runs: 2 });
+  assert.deepEqual(daily?.tokens.cache_read.reported, { value: 9 });
+  assert.deepEqual(daily?.tokens.cache_write.reported, { value: 12 });
+  assert.deepEqual(daily?.tokens.reasoning, { unknown_runs: 3 });
   assert.deepEqual(daily?.seconds, {
-    wall: { value: 40, unknown_runs: 0 },
-    session: { value: 30, unknown_runs: 0 },
-    model: { value: 20, unknown_runs: 0 },
-    tool: { value: 4, unknown_runs: 0 },
+    wall: { value: 60, unknown_runs: 0 },
+    session: { value: 45, unknown_runs: 0 },
+    model: { value: 30, unknown_runs: 0 },
+    tool: { value: 6, unknown_runs: 0 },
   });
   assert.deepEqual(daily?.cost, {
     metered: { amounts: {}, unknown_runs: 0 },
-    metered_equivalent: { amounts: { USD: { value: 0.2 } }, unknown_runs: 0 },
+    metered_equivalent: { amounts: { USD: { value: 0.3 } }, unknown_runs: 0 },
   });
   assert.equal(found.skipped.length, 1);
 });
@@ -161,8 +162,8 @@ test("tokens of different sources are not mixed", () => {
 
 test("money of different currencies is not added", () => {
   const { metered } = totals(
-    run(cost({ value: 0.1 }, "USD")),
     run(cost({ value: 0.2, lower_bound: true }, "USD")),
+    run(cost({ value: 0.1 }, "USD")),
     run(cost({ value: 3 }, "BRL")),
     run(cost(null)),
     // money without a currency is not known, and nothing at all is
@@ -173,6 +174,13 @@ test("money of different currencies is not added", () => {
     amounts: { USD: { value: 0.3, lower_bound: true }, BRL: { value: 3 } },
     unknown_runs: 2,
   });
+});
+
+test("a cost of at least nothing is not nothing", () => {
+  const { metered } = totals(
+    run(cost({ value: 0, lower_bound: true }, "USD")),
+  ).cost;
+  assert.deepEqual(metered.amounts, { USD: { value: 0, lower_bound: true } });
 });
 
 test("a run without a turn used nothing; an interrupted one is unknown", () => {
@@ -196,11 +204,29 @@ test("a run without a turn used nothing; an interrupted one is unknown", () => {
   assert.equal(crashed.cost.metered.unknown_runs, 1);
 });
 
-test("a run that was recorded twice counts once, as it was at last", () => {
-  const first = run({ status: "interrupted" });
-  const last = { ...run(), run_id: first.run_id };
-  const { runs: found, statuses } = totals(first, last);
-  assert.deepEqual([found, statuses], [1, { succeeded: 1 }]);
+test("a run that was recorded twice counts once, with what is known", () => {
+  const ended = run();
+  const crashed = {
+    ...run({
+      status: "interrupted",
+      usage: { input: unknown, output: unknown },
+    }),
+    run_id: ended.run_id,
+  };
+  // the cleaning up after a crash can find a run that had ended
+  for (const records of [
+    [ended, crashed],
+    [crashed, ended],
+  ]) {
+    const { runs: found, statuses, tokens } = totals(...records);
+    assert.deepEqual([found, statuses], [1, { succeeded: 1 }]);
+    assert.deepEqual(tokens.input, {
+      reported: { value: 100 },
+      unknown_runs: 0,
+    });
+  }
+  const failed = { ...run({ status: "failed" }), run_id: ended.run_id };
+  assert.deepEqual(totals(ended, failed).statuses, { failed: 1 });
 });
 
 test("a long ledger is added up quickly", () => {

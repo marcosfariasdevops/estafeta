@@ -19,7 +19,7 @@
       "type": "string"
     },
     "profiles": {
-      "description": "Sorted by name. A run counts for the profile in its record, and once: the last record with its id is the one.",
+      "description": "Sorted by name. A run counts for the profile in its record, and once: its last record that is not interrupted is the one.",
       "type": "array",
       "items": {
         "title": "ProfileHistory",
