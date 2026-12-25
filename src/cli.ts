@@ -148,7 +148,7 @@ function runInit(
 
 /**
  * Runs the CLI and returns its exit code: 0 on success, 1 when doctor finds a
- * problem or init writes nothing, 2 on a wrong input.
+ * problem or init could not write a first configuration, 2 on a wrong input.
  */
 export function main(args: string[]): number {
   try {

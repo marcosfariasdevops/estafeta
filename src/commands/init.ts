@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
 import { parse, stringify } from "smol-toml";
 import {
@@ -77,7 +77,7 @@ interface Offer {
   service?: Service;
 }
 
-/** The profiles for a harness that is installed. The models are those that the spikes ran. */
+/** The profiles for a harness that is installed. The spikes ran these models, except the one on the API of DeepSeek (#65). */
 function offersFor(harness: Harness): Offer[] {
   switch (harness) {
     case "codex":
@@ -146,8 +146,15 @@ export function init(
   if (exists) {
     if (!names.length) say(`${file} exists, and there is nothing to add`);
     else {
-      say(`${file} exists and stays as it is; this could be added at its end:`);
-      print(render(present, added));
+      const text = render(present, added);
+      say(
+        `${file} exists and stays as it is; ${
+          fitsAtEnd(file, text)
+            ? "this could be added at its end:"
+            : "this could be added by hand, in the form that the file has:"
+        }`,
+      );
+      print(text);
     }
     return true;
   }
@@ -200,6 +207,17 @@ ${render(present, added)}`;
   return true;
 }
 
+/** Whether the configuration stays valid with this text after it. */
+function fitsAtEnd(file: string, text: string): boolean {
+  try {
+    validateConfig(parse(`${readFileSync(file, "utf8")}\n${text}`));
+    return true;
+  } catch {
+    // JSON, or a table written as { }, which TOML does not extend
+    return false;
+  }
+}
+
 /** Says what is installed and which keys are set, never their values. */
 function findOffers(say: Terminal["say"]): Offer[] {
   for (const entry of checkJail()) say(formatCheck(entry));
@@ -237,32 +255,52 @@ interface Added {
 function propose(present: Config, offers: Offer[]): Added {
   const added: Added = { backends: {}, profiles: {}, privacy: {} };
   const { profiles = {}, tiers = {}, backends = {} } = present;
-  const known = Object.keys(profiles).map((name) => {
+  // who runs the model and who serves it, by the name and the address
+  const known = Object.keys(profiles).flatMap((name) => {
     const { harness, backend } = resolveProfile(present, name, "locate");
-    return `${harness} ${backend.provider}`;
+    const url = findService(present, backend.name)?.base_url;
+    return [`${harness} ${backend.provider}`, `${harness} ${url}`];
   });
   for (const { name, harness, model, service } of offers) {
     const provider = service
       ? services[service].provider
       : harnesses[harness].login?.provider;
-    if (known.includes(`${harness} ${provider}`)) continue;
+    const url = service && services[service].base_url;
+    if (
+      known.includes(`${harness} ${provider}`) ||
+      (url && known.includes(`${harness} ${url}`))
+    )
+      continue;
+    const id = free(name, { ...profiles, ...tiers });
     const profile: Profile = { harness, model };
     if (service) {
       const same = Object.keys(backends).find(
         (other) =>
-          findService(present, other)?.base_url === services[service].base_url,
+          findService(present, other)?.base_url === url &&
+          isValid({
+            ...present,
+            profiles: { ...profiles, [id]: { ...profile, backend: other } },
+          }),
       );
       profile.backend = same ?? free(service, backends);
       if (!same)
         added.backends[profile.backend] = structuredClone(services[service]);
     }
-    const id = free(name, { ...profiles, ...tiers });
     added.profiles[id] = profile;
     const { backend } = resolveProfile(merge(present, added), id, "locate");
     if (backend.billing === "flat" && !Object.hasOwn(backends, backend.name))
       setOverflow(added, backend.name, "unknown");
   }
   return added;
+}
+
+function isValid(config: Config): boolean {
+  try {
+    validateConfig(config);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function free(name: string, taken: object): string {
@@ -312,37 +350,64 @@ function complete(
     setOverflow(added, name, overflow);
   }
 
-  say("Should some providers never receive the code of some repositories?");
-  const providers = knownProviders(config()).join(", ");
+  const providers = knownProviders(config());
+  say(
+    "Name directories or remotes whose code some providers must not receive, such as: ~/work, github.com/acme/*",
+  );
+  say(
+    "opencode passes the code on to the company that hosts the model, so refuse it too to keep the code from those.",
+  );
+  /** Says what is wrong with a rule, if anything. */
+  const accepts = (name: string, rule: PrivacyRule): boolean => {
+    try {
+      validateConfig({ ...config(), privacy: { [name]: rule } });
+      return true;
+    } catch (error) {
+      if (!(error instanceof InputError)) throw error;
+      for (const { key, message } of error.problems) say(`${key}: ${message}`);
+      return false;
+    }
+  };
   for (let i = 1; ; ) {
-    const place = ask(
-      "A directory or a remote, such as ~/work or github.com/acme/* [none]: ",
-    )?.trim();
-    if (place === undefined) return false;
-    if (!place) return true;
-    const answer = ask(`Providers to refuse there, of ${providers}: `);
+    const answer = ask("Directories or remotes [none]: ")?.trim();
     if (answer === undefined) return false;
-    const deny = [...new Set(answer.split(/[\s,]+/).filter(Boolean))];
+    if (!answer || /^no?$/i.test(answer)) return true;
+    const name = `repos-${i}`;
+    const places = readPlaces(answer);
+    if (!accepts(name, { ...places, deny: providers })) continue;
+    const refused = ask(`Refuse there, of ${providers.join(", ")}: `);
+    if (refused === undefined) return false;
+    const deny = [...new Set(refused.split(/[\s,]+/).filter(Boolean))];
     if (!deny.length) {
       say("no provider was named, so there is no rule for it");
       continue;
     }
-    const name = `repos-${i}`;
-    const rule = /^[/~.]/.test(place)
-      ? { paths: [place], deny }
-      : { remotes: [place], deny };
-    try {
-      const checked = { version: 1 as const, privacy: { [name]: rule } };
-      validateConfig({ ...config(), ...checked });
-      for (const { message } of missingPaths(checked))
-        say(`warning: ${message}`);
-      added.privacy[name] = rule;
-      i++;
-    } catch (error) {
-      if (!(error instanceof InputError)) throw error;
-      for (const { key, message } of error.problems) say(`${key}: ${message}`);
-    }
+    const rule: PrivacyRule = { ...places, deny };
+    if (!accepts(name, rule)) continue;
+    for (const { message } of missingPaths({
+      version: 1,
+      privacy: { [name]: rule },
+    }))
+      say(`warning: ${message}`);
+    added.privacy[name] = rule;
+    i++;
   }
+}
+
+/** The directories and remotes of a list with commas. Only a directory can have a space. */
+function readPlaces(text: string) {
+  const isPath = (place: string) => /^[/~.]/.test(place);
+  const places = text
+    .split(",")
+    .map((place) => place.trim())
+    .flatMap((place) => (isPath(place) ? [place] : place.split(/\s+/)))
+    .filter(Boolean);
+  const paths = [...new Set(places.filter(isPath))];
+  const remotes = [...new Set(places.filter((place) => !isPath(place)))];
+  return {
+    ...(paths.length && { paths }),
+    ...(remotes.length && { remotes }),
+  };
 }
 
 /** What was added, as TOML with a comment where it matters. */
@@ -364,7 +429,7 @@ function render(present: Config, added: Added): string {
       backend.billing !== "metered"
         ? ""
         : backend.endpoint
-          ? "Metered: a run costs money and needs --allow-metered"
+          ? `Metered: a run costs money and needs --allow-metered${backend.provider === "deepseek" ? ". estafeta was not tried with this API yet" : ""}`
           : "Counts as metered, because no login with a plan was found: a run needs --allow-metered",
       { profiles: { [name]: profile } },
     );

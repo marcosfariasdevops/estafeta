@@ -205,15 +205,21 @@ test("without a terminal, only --yes writes", () => {
   assert.ok(!existsSync(join(home, ".config")));
   assert.ok(parse(run.stdout).profiles);
   assert.match(run.stderr, /nothing was written.*--yes/);
+  assert.doesNotMatch(run.stderr, /\?/);
 });
 
 test("in a terminal, it asks about each plan, the privacy rules and the file", () => {
-  mkdirSync(join(home, "work"));
+  for (const name of ["work", "other"]) mkdirSync(join(home, name));
   const typed = [
     ...["maybe", "refuse"], // codex
     "m", // go
     ...["~/work", "gogle", "~/work", "google, openai"],
-    ...["github.com/acme/*", "deepseek"],
+    // a wrong place is refused before the providers are asked for
+    "./work",
+    ...[
+      "github.com/acme/*, ~/other,github.com/foo/* gitlab.com/x/*",
+      "deepseek",
+    ],
     ...["", "y"],
   ];
   const run = estafeta(["init"], { typed: `${typed.join("\n")}\n` });
@@ -225,7 +231,11 @@ test("in a terminal, it asks about each plan, the privacy rules and the file", (
   // the parser gives objects without a prototype
   assert.deepEqual(JSON.parse(JSON.stringify(privacy)), {
     "repos-1": { paths: ["~/work"], deny: ["google", "openai"] },
-    "repos-2": { remotes: ["github.com/acme/*"], deny: ["deepseek"] },
+    "repos-2": {
+      paths: ["~/other"],
+      remotes: ["github.com/acme/*", "github.com/foo/*", "gitlab.com/x/*"],
+      deny: ["deepseek"],
+    },
   });
   assert.equal(estafeta(["validate"]).status, 0);
 });
@@ -235,6 +245,12 @@ test("a directory of a rule that does not exist is a warning", () => {
   const run = estafeta(["init"], { typed });
   assert.equal(run.status, 0, run.all);
   assert.match(run.all, /wrok does not exist/);
+});
+
+test("a no to the privacy rules is no rule", () => {
+  const run = estafeta(["init"], { typed: "\n\nno\ny\n" });
+  assert.equal(run.status, 0, run.all);
+  assert.equal(written().privacy, undefined);
 });
 
 test("a no, an empty answer or the end of the input writes nothing", () => {
@@ -288,6 +304,86 @@ deepseek-go = "mine"
     const check = estafeta(["validate"], { env });
     assert.equal(check.status, 0, check.all);
   }
+});
+
+/** What init proposes for this configuration, which it must not change. */
+function proposal(own: string, name = "profiles.toml") {
+  const target = put(name, own);
+  const run = estafeta(["init"], { env: { ...keys, ESTAFETA_CONFIG: target } });
+  assert.equal(run.status, 0, run.all);
+  assert.equal(readFileSync(target, "utf8"), own);
+  return { ...run, config: parse(run.stdout) as unknown as Config };
+}
+function assertFits(own: string, added: string) {
+  const env = {
+    ...keys,
+    ESTAFETA_CONFIG: put("both.toml", `${own}\n${added}`),
+  };
+  const run = estafeta(["validate"], { env });
+  assert.equal(run.status, 0, run.all);
+}
+
+test("a service that a harness cannot use is not proposed for it", () => {
+  program("opencode", "echo 2.5.1");
+  const go = (provider: string, protocol: string) => `version = 1
+[backends.go]
+provider = "${provider}"
+base_url = "https://opencode.ai/inference/go"
+key_env = "MY_KEY"
+billing = "flat"
+protocols = { ${protocol} = "/openai/v1" }
+`;
+  for (const [own, opencode, deepseek] of [
+    [go("opencode", "openai-responses"), "go", "go-2"],
+    [go("opencode-go", "openai-chat"), "go-2", "go"],
+  ] as const) {
+    const { stdout, stderr, config } = proposal(own);
+    assert.equal(config.profiles?.opencode?.backend, opencode);
+    assert.equal(config.profiles?.["deepseek-go"]?.backend, deepseek);
+    assert.match(stderr, /could be added at its end/);
+    assertFits(own, stdout);
+  }
+  // the same service under another provider is still the same
+  const own = `${go("opencode-go", "openai-chat")}
+[profiles.mine]
+harness = "deepseek-harness"
+model = "m"
+backend = "go"
+`;
+  assert.equal(proposal(own).config.profiles?.["deepseek-go"], undefined);
+});
+
+test("it says when the proposal cannot go at the end of the file", () => {
+  for (const [own, name] of [
+    ['{ "version": 1 }', "profiles.json"],
+    ["version = 1\nprofiles = {}\n", "profiles.toml"],
+  ] as const) {
+    const { stderr } = proposal(own, name);
+    assert.doesNotMatch(stderr, /at its end/);
+    assert.match(stderr, /by hand/);
+  }
+});
+
+test("a file that appears in the meantime is not replaced", () => {
+  program(
+    "ai-jail",
+    `/bin/mkdir -p ${dirname(file)}; echo '# mine' > ${file}; exit 0`,
+  );
+  const run = estafeta(["init", "--yes"]);
+  assert.equal(run.status, 2, run.all);
+  assert.match(run.stderr, /EEXIST/);
+  assert.equal(readFileSync(file, "utf8"), "# mine\n");
+});
+
+test("Claude Code gets a profile too", () => {
+  npm("@agentclientprotocol/claude-agent-acp", "claude-agent-acp", "0.119.0");
+  put(
+    ".claude/.credentials.json",
+    JSON.stringify({ claudeAiOauth: { subscriptionType: "max" } }),
+  );
+  estafeta(["init", "--yes"]);
+  assert.equal(written().profiles?.claude?.harness, "claude");
+  assert.equal(written().backends?.claude?.overflow, "unknown");
 });
 
 test("a configuration that has it all needs nothing", () => {
