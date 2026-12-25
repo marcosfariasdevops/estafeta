@@ -18,7 +18,8 @@
     "pricing/estimators.toml",
     "pricing/prices.toml",
     "tokenizers",
-    "schemas"
+    "schemas",
+    "tested-versions.json"
   ],
   "os": [
     "linux"

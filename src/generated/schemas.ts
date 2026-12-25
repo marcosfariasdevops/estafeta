@@ -192,6 +192,7 @@ export type ToolKind =
   "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
 
 export interface Schemas {
+  "cli-doctor.schema.json": DoctorReport;
   "cli-history.schema.json": History;
   "cli-profiles.schema.json": ProfileList;
   "cli-validate.schema.json": ValidationReport;
@@ -204,6 +205,43 @@ export interface Schemas {
   "result-locate.schema.json": LocateResult;
   "run-summary.schema.json": RunSummary;
   "trace.schema.json": TraceRecord;
+}
+/**
+ * Output of estafeta doctor --json.
+ */
+export interface DoctorReport {
+  /**
+   * Version of the format.
+   */
+  version: 1;
+  /**
+   * The profile or tier that was asked for.
+   */
+  profile: string;
+  /**
+   * Whether no check failed.
+   */
+  ok: boolean;
+  checks: DoctorCheck[];
+}
+export interface DoctorCheck {
+  /**
+   * The profile it is about: the one that was asked for or a fallback. Absent when it is about the computer.
+   */
+  profile?: string;
+  /**
+   * What was checked, such as a program or a variable.
+   */
+  name: string;
+  /**
+   * A warning does not keep the profile from running.
+   */
+  status: "ok" | "warning" | "failed";
+  message: string;
+  /**
+   * What to do about it. Always there when the check failed.
+   */
+  fix?: string;
 }
 /**
  * Output of estafeta history --json: the runs of the ledger, added up per profile.

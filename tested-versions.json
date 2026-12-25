@@ -1,0 +1,42 @@
+{
+  "ai-jail": {
+    "program": "ai-jail",
+    "version": "3.10.1",
+    "source": "https://github.com/akitaonrails/ai-jail"
+  },
+  "acpx": {
+    "program": "acpx",
+    "package": "acpx",
+    "version": "0.27.1"
+  },
+  "opencode": {
+    "program": "opencode",
+    "version": "2.5.1",
+    "source": "https://opencode.ai"
+  },
+  "codex": {
+    "program": "codex-acp",
+    "package": "@agentclientprotocol/codex-acp",
+    "version": "2.16.1",
+    "brings": { "package": "@openai/codex", "version": "0.178.0" }
+  },
+  "claude": {
+    "program": "claude-agent-acp",
+    "package": "@agentclientprotocol/claude-agent-acp",
+    "version": "0.119.0",
+    "brings": {
+      "package": "@anthropic-ai/claude-agent-sdk",
+      "version": "0.3.353"
+    }
+  },
+  "antigravity": {
+    "program": "agy",
+    "version": "1.6.1",
+    "source": "https://antigravity.google"
+  },
+  "deepseek-harness": {
+    "program": "dsh",
+    "package": "@deepseek-ai/dsh",
+    "version": "0.3.0-rc.4"
+  }
+}

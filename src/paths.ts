@@ -225,6 +225,11 @@ export function loginPaths(): string[] {
   );
 }
 
+/** The logins of OpenCode, which can be of several services. */
+export function openCodeLogins(): string {
+  return join(base("XDG_DATA_HOME", ".local/share"), "opencode/auth.json");
+}
+
 /** The path in one form, with `~/` as the home directory. */
 export function expandHome(path: string): string {
   return normalize(
