@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/marcosfariasdevops/estafeta/schemas/cli-doctor.schema.json",
+  "title": "DoctorReport",
+  "description": "Output of estafeta doctor --json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "profile", "ok", "checks"],
+  "properties": {
+    "version": {
+      "$ref": "common.schema.json#/$defs/version"
+    },
+    "profile": {
+      "description": "The profile or tier that was asked for.",
+      "type": "string"
+    },
+    "ok": {
+      "description": "Whether no check failed.",
+      "type": "boolean"
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "title": "DoctorCheck",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "message"],
+        "properties": {
+          "profile": {
+            "description": "The profile it is about: the one that was asked for or a fallback. Absent when it is about the computer.",
+            "type": "string"
+          },
+          "name": {
+            "description": "What was checked, such as a program or a variable.",
+            "type": "string"
+          },
+          "status": {
+            "description": "A warning does not keep the profile from running.",
+            "enum": ["ok", "warning", "failed"]
+          },
+          "message": {
+            "type": "string"
+          },
+          "fix": {
+            "description": "What to do about it. Always there when the check failed.",
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

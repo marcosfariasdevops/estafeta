@@ -20,14 +20,27 @@ Copy [`examples/profiles.toml`](examples/profiles.toml) to `~/.config/estafeta/p
 estafeta validate                   # check the configuration
 estafeta validate fix-retries.toml  # and a contract, with its profiles and the privacy rules
 estafeta profiles                   # who can do the work, and how it is billed
+estafeta doctor --profile daily     # whether this computer can run a profile
 estafeta history --since 2026-12-01  # tokens, time and cost of the recorded runs, per profile
 ```
 
-`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. `history` reads the local ledger, which stays empty until estafeta can run contracts; `--profile` and `--since` choose the runs, and a record that it cannot read is skipped with a warning. The commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json), [`cli-profiles`](schemas/cli-profiles.schema.json) and [`cli-history`](schemas/cli-history.schema.json). When `profiles` or `history` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
+`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. `doctor` checks a profile and its fallbacks without starting a session or using the network: the programs and their versions, the variables with keys, the login of the harness and its end, the sandbox (it runs `true` in a jail), the limits of systemd, the skills, and the tools and MCP servers of the profile. Each problem comes with what to do about it, and no key or token is printed. It exits with 1 when something keeps the profile from running; a warning, such as a version that was not tested, does not count. `history` reads the local ledger, which stays empty until estafeta can run contracts; `--profile` and `--since` choose the runs, and a record that it cannot read is skipped with a warning. The commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json), [`cli-profiles`](schemas/cli-profiles.schema.json), [`cli-doctor`](schemas/cli-doctor.schema.json) and [`cli-history`](schemas/cli-history.schema.json). When `profiles` or `history` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
 
 ## Requirements
 
 Version 1 supports Linux only: on macOS, ai-jail differs in network and mount behaviour. Node `^24.22.3 || >=26.13.1` and pnpm are needed to build from source; see [docs/testing.md](docs/testing.md).
+
+A run needs ai-jail with bubblewrap, acpx and the program of the harness in `PATH`. These versions were tested ([docs/spikes/acpx-ai-jail.md](docs/spikes/acpx-ai-jail.md)); `doctor` reads them from [`tested-versions.json`](tested-versions.json) and warns about others.
+
+| For | Program | Version |
+| --- | --- | --- |
+| the sandbox | `ai-jail` | 3.10.1 |
+| every harness | `acpx` | 0.27.1 |
+| OpenCode | `opencode` | 2.5.1 |
+| Codex | `codex-acp` | 2.16.1, with `@openai/codex` 0.178.0 |
+| Claude Code | `claude-agent-acp` | 0.119.0, with `@anthropic-ai/claude-agent-sdk` 0.3.353 |
+| Antigravity | `agy` | 1.6.1 |
+| DeepSeek Harness | `dsh` | 0.3.0-rc.4 |
 
 ## Name
 

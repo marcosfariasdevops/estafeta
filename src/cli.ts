@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { diagnose, formatCheck } from "./commands/doctor.ts";
 import { formatProfiles, listProfiles } from "./commands/profiles.ts";
 import { validate } from "./commands/validate.ts";
 import { formatHistory, history, parseSince } from "./ledger/history.ts";
@@ -13,11 +14,13 @@ Hands scoped contracts to coding agents and returns verified results.
 Commands:
   validate [<contract>...]  Check the configuration and these contracts
   profiles                  List the profiles, and how each one is billed
+  doctor                    Check offline whether a profile can run here
   history                   Add up the recorded runs per profile
 
 Options:
       --json            Print the result of a command as JSON
-      --profile <name>  history: only the runs of this profile
+      --profile <name>  doctor: the profile or tier to check
+                        history: only the runs of this profile
       --since <time>    history: only the runs since this date (UTC), or this
                         time with its zone, such as 2026-12-24T10:00Z
   -h, --help            Show this help
@@ -96,7 +99,26 @@ function runHistory(
   return 0;
 }
 
-/** Runs the CLI and returns its exit code: 0 on success, 2 on a wrong input. */
+function runDoctor(
+  rest: string[],
+  json: boolean,
+  profile: string | undefined,
+): number {
+  if (rest.length) return fail(`doctor takes no argument: ${rest[0]}`);
+  if (profile === undefined) return fail("doctor needs --profile <name>");
+  const report = diagnose(profile);
+  if (json) printJson(report);
+  else
+    for (const entry of report.checks)
+      if (entry.status === "ok") print(`${oneLine(formatCheck(entry))}\n`);
+      else printError(formatCheck(entry));
+  return report.ok ? 0 : 1;
+}
+
+/**
+ * Runs the CLI and returns its exit code: 0 on success, 1 when doctor finds a
+ * problem, 2 on a wrong input.
+ */
 export function main(args: string[]): number {
   try {
     const { values, positionals } = parseArgs({
@@ -119,14 +141,17 @@ export function main(args: string[]): number {
       print(`${version()}\n`);
       return 0;
     }
+    const uses = { profile: ["history", "doctor"], since: ["history"] };
     for (const option of ["profile", "since"] as const)
-      if (command !== "history" && values[option] !== undefined)
-        return fail(`--${option} is only for history`);
+      if (!uses[option].includes(command ?? "") && values[option] !== undefined)
+        return fail(`--${option} is only for ${uses[option].join(" and ")}`);
     switch (command) {
       case "validate":
         return runValidate(rest, values.json);
       case "profiles":
         return runProfiles(rest, values.json);
+      case "doctor":
+        return runDoctor(rest, values.json, values.profile);
       case "history":
         return runHistory(rest, values.json, values);
       default:
