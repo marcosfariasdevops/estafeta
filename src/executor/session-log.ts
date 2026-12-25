@@ -6,7 +6,7 @@ import {
   openSync,
   readFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   setImmediate as rest,
   setTimeout as sleep,
@@ -114,6 +114,10 @@ export class SessionLog {
     });
   }
 
+  #isOwn(path: string): number {
+    return Number(basename(path) === this.#session);
+  }
+
   #own(logs: Log[]): Log | undefined {
     return logs.find(({ id }) => id === this.#session);
   }
@@ -127,13 +131,16 @@ export class SessionLog {
   async #read(): Promise<Log[]> {
     const logs = new Map<unknown, Log>();
     const budget = new Budget();
-    for (const workspace of directories(this.#directory, budget))
-      for (const session of directories(workspace, budget)) {
-        const text = await readLog(join(session, file), budget);
-        const log = text ? await parseLog(text, budget) : undefined;
-        if (log) logs.set(log.id, log);
-        else if (text !== "") budget.lost = true;
-      }
+    const sessions = directories(this.#directory, budget)
+      .flatMap((workspace) => directories(workspace, budget))
+      // the own log first, so that no other one can use up the budget
+      .sort((a, b) => this.#isOwn(b) - this.#isOwn(a));
+    for (const session of sessions) {
+      const text = await readLog(join(session, file), budget);
+      const log = text ? await parseLog(text, budget) : undefined;
+      if (log) logs.set(log.id, log);
+      else if (text !== "") budget.lost = true;
+    }
     if (!logs.has(this.#session)) return [];
     const ours = [...logs.values()].filter((log) => {
       const seen = new Set<unknown>();

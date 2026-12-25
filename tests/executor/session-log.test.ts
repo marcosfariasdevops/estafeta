@@ -321,6 +321,20 @@ test("a log with another version or a broken header is not left out silently", a
   assert.equal(await readNextTo(""), false);
 });
 
+test("a broken log of another session does not take the own one away", async () => {
+  const { directory } = sessions([header("m"), message(2)]);
+  for (const name of ["a", "z"]) {
+    const place = join(directory, "--workspace--", name);
+    mkdirSync(place);
+    writeFileSync(join(place, "session.v4.jsonl.zstd"), "no zstd");
+  }
+  const log = new SessionLog(directory, "m", { patience: 0 });
+  assert.deepEqual(
+    (await log.next()).map(({ usage: found }) => found),
+    [usage, undefined],
+  );
+});
+
 test("a log that is far too large is not read", async () => {
   const { directory, files } = sessions([header("a"), message(2)]);
   const zeros = zstdCompressSync(Buffer.alloc(2 ** 28));
