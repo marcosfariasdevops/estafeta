@@ -14,7 +14,17 @@ An orchestrator (a person, Claude Code, Codex, Antigravity, OpenCode, DeepSeek H
 
 ## Usage
 
-Copy [`examples/profiles.toml`](examples/profiles.toml) to `~/.config/estafeta/profiles.toml` and adapt it. The fields are described in [docs/architecture.md](docs/architecture.md#profiles), the privacy rules in [docs/privacy.md](docs/privacy.md).
+Install the programs listed under [Requirements](#requirements), then let estafeta propose a configuration:
+
+```sh
+estafeta init --dry-run  # print the proposed ~/.config/estafeta/profiles.toml
+estafeta init            # answer a few questions, and write it
+estafeta validate        # check it, also after each change
+```
+
+`init` looks for ai-jail, the harnesses and the variables `OPENCODE_API_KEY` and `DEEPSEEK_API_KEY`, and proposes a profile for each combination that it knows. It asks what each flat plan does at its limit and whether some providers must not receive the code of some repositories. Before it writes, it shows the file and asks; then it runs `doctor` for each new profile. It never changes an existing configuration: it prints what could be added. It starts no session, uses no network, installs nothing and never shows a key. `--yes` takes the defaults without a question: the limit of each plan stays `unknown`, so its runs need `--allow-metered`, and there is no privacy rule. A new file needs a terminal or `--yes`: without both, `init` prints it, writes nothing and exits with 1, as it does after a no.
+
+You can also start from [`examples/profiles.toml`](examples/profiles.toml), which shows more. The fields are described in [docs/architecture.md](docs/architecture.md#profiles), the privacy rules in [docs/privacy.md](docs/privacy.md).
 
 ```sh
 estafeta validate                   # check the configuration
@@ -24,7 +34,7 @@ estafeta doctor --profile daily     # whether this computer can run a profile
 estafeta history --since 2026-12-01  # tokens, time and cost of the recorded runs, per profile
 ```
 
-`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. `doctor` checks a profile and its fallbacks without starting a session or using the network: the programs and their versions, the variables with keys, the login of the harness and its end, the sandbox (it runs `true` in a jail), the limits of systemd, the skills, and the tools and MCP servers of the profile. Each problem comes with what to do about it, and no key or token is printed. It exits with 1 when something keeps the profile from running; a warning, such as a version that was not tested, does not count. `history` reads the local ledger, which stays empty until estafeta can run contracts; `--profile` and `--since` choose the runs, and a record that it cannot read is skipped with a warning. The commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json), [`cli-profiles`](schemas/cli-profiles.schema.json), [`cli-doctor`](schemas/cli-doctor.schema.json) and [`cli-history`](schemas/cli-history.schema.json). When `profiles` or `history` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
+`validate` prints one line per problem and exits with 2 when there is one. A warning, such as a privacy rule for a path that does not exist, does not change the exit code. `doctor` checks a profile and its fallbacks without starting a session or using the network: the programs and their versions, the variables with keys, the login of the harness and its end, the sandbox (it runs `true` in a jail), the limits of systemd, the skills, and the tools and MCP servers of the profile. Each problem comes with what to do about it, and no key or token is printed. It exits with 1 when something keeps the profile from running; a warning, such as a version that was not tested, does not count. `history` reads the local ledger, which stays empty until estafeta can run contracts; `--profile` and `--since` choose the runs, and a record that it cannot read is skipped with a warning. These commands take `--json`; the output follows [`cli-validate`](schemas/cli-validate.schema.json), [`cli-profiles`](schemas/cli-profiles.schema.json), [`cli-doctor`](schemas/cli-doctor.schema.json) and [`cli-history`](schemas/cli-history.schema.json). When `profiles` or `history` fails, it prints only the error, on stderr. Examples of contracts: [`examples/`](examples/).
 
 ## Requirements
 

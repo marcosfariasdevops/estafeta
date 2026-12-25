@@ -35,6 +35,21 @@ export function findService(
     : undefined;
 }
 
+/** The names that a privacy rule can use, in lower case. */
+export function knownProviders(config: Config): string[] {
+  const providers = new Set(
+    [
+      "deepseek",
+      ...Object.values(harnesses).flatMap(({ login }) => login?.provider ?? []),
+      ...Object.keys(config.backends ?? {}).flatMap(
+        (name) => findService(config, name)?.provider ?? [],
+      ),
+    ].map((name) => name.toLowerCase()),
+  );
+  providers.delete("unknown");
+  return [...providers].sort();
+}
+
 function findConflicts(config: Config): Problem[] {
   const problems: Problem[] = [];
   const add = (key: string, message: string) => problems.push({ key, message });
@@ -124,16 +139,7 @@ function findConflicts(config: Config): Problem[] {
       if (!Object.hasOwn(profiles, fallback))
         add(`${key}.fallbacks[${i}]`, "names a profile that does not exist");
   }
-  const providers = new Set(
-    [
-      "deepseek",
-      ...Object.values(harnesses).flatMap(({ login }) => login?.provider ?? []),
-      ...Object.keys(backends).flatMap(
-        (name) => findService(config, name)?.provider ?? [],
-      ),
-    ].map((name) => name.toLowerCase()),
-  );
-  providers.delete("unknown");
+  const providers = knownProviders(config);
   for (const [name, rule] of Object.entries(config.privacy ?? {})) {
     const key = `privacy.${name}`;
     if (name === "default" && (rule.paths || rule.remotes))
@@ -146,10 +152,10 @@ function findConflicts(config: Config): Problem[] {
     // a typing error in a name would silently let the code out
     for (const field of ["allow", "deny"] as const)
       for (const [i, provider] of (rule[field] ?? []).entries())
-        if (!providers.has(provider.toLowerCase()))
+        if (!providers.includes(provider.toLowerCase()))
           add(
             `${key}.${field}[${i}]`,
-            `"${provider}" is not a provider; known: ${[...providers].sort().join(", ")}`,
+            `"${provider}" is not a provider; known: ${providers.join(", ")}`,
           );
   }
   problems.push(...cycles(profiles));

@@ -1,6 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readSync } from "node:fs";
+import { isatty } from "node:tty";
 import { parseArgs } from "node:util";
 import { diagnose, formatCheck } from "./commands/doctor.ts";
+import { init } from "./commands/init.ts";
 import { formatProfiles, listProfiles } from "./commands/profiles.ts";
 import { validate } from "./commands/validate.ts";
 import { formatHistory, history, parseSince } from "./ledger/history.ts";
@@ -12,13 +14,16 @@ const HELP = `Usage: estafeta [options] <command>
 Hands scoped contracts to coding agents and returns verified results.
 
 Commands:
+  init                      Propose a first configuration, and write it
   validate [<contract>...]  Check the configuration and these contracts
   profiles                  List the profiles, and how each one is billed
   doctor                    Check offline whether a profile can run here
   history                   Add up the recorded runs per profile
 
 Options:
-      --json            Print the result of a command as JSON
+      --json            Print the result of a command as JSON (not for init)
+      --yes             init: write the file without a question
+      --dry-run         init: only print the file
       --profile <name>  doctor: the profile or tier to check
                         history: only the runs of this profile
       --since <time>    history: only the runs since this date (UTC), or this
@@ -115,9 +120,35 @@ function runDoctor(
   return report.ok ? 0 : 1;
 }
 
+/** Asks in the terminal, and waits for one line. */
+function ask(question: string): string | undefined {
+  process.stderr.write(question);
+  // a terminal gives a line at a time, and this many bytes at most
+  const buffer = Buffer.alloc(4096);
+  const length = readSync(0, buffer);
+  if (length) return buffer.toString("utf8", 0, length);
+  process.stderr.write("\n");
+  return undefined;
+}
+
+function runInit(
+  rest: string[],
+  json: boolean,
+  options: { yes: boolean; dryRun: boolean },
+): number {
+  if (rest.length) return fail(`init takes no argument: ${rest[0]}`);
+  if (json) return fail("init has no --json");
+  const done = init(options, {
+    say: printError,
+    print,
+    ...(isatty(0) && isatty(2) && { ask }),
+  });
+  return done ? 0 : 1;
+}
+
 /**
  * Runs the CLI and returns its exit code: 0 on success, 1 when doctor finds a
- * problem, 2 on a wrong input.
+ * problem or init could not write a first configuration, 2 on a wrong input.
  */
 export function main(args: string[]): number {
   try {
@@ -130,6 +161,8 @@ export function main(args: string[]): number {
         json: { type: "boolean", default: false },
         profile: { type: "string" },
         since: { type: "string" },
+        yes: { type: "boolean" },
+        "dry-run": { type: "boolean" },
       },
     });
     const [command, ...rest] = positionals;
@@ -141,11 +174,21 @@ export function main(args: string[]): number {
       print(`${version()}\n`);
       return 0;
     }
-    const uses = { profile: ["history", "doctor"], since: ["history"] };
-    for (const option of ["profile", "since"] as const)
+    const uses = {
+      profile: ["history", "doctor"],
+      since: ["history"],
+      yes: ["init"],
+      "dry-run": ["init"],
+    };
+    for (const option of ["profile", "since", "yes", "dry-run"] as const)
       if (!uses[option].includes(command ?? "") && values[option] !== undefined)
         return fail(`--${option} is only for ${uses[option].join(" and ")}`);
     switch (command) {
+      case "init":
+        return runInit(rest, values.json, {
+          yes: values.yes ?? false,
+          dryRun: values["dry-run"] ?? false,
+        });
       case "validate":
         return runValidate(rest, values.json);
       case "profiles":
