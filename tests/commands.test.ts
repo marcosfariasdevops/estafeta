@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
@@ -13,6 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { recordRun } from "../src/ledger/ledger.ts";
+import { Recorder } from "../src/telemetry/recorder.ts";
 import { check, oneLine } from "../src/validation.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -405,8 +408,59 @@ test("profiles --json matches its schema", () => {
   assert.deepEqual(daily.skills.locate.active, []);
 });
 
+test("history reads the ledger and warns about what it skips", () => {
+  const env = { XDG_STATE_HOME: join(dir, "state") };
+  const none = estafeta(["history"], { env });
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /^No runs in .*\/estafeta\/ledger\/runs\.jsonl\n$/);
+
+  const ledger = join(dir, "state/estafeta/ledger/runs.jsonl");
+  const recorder = new Recorder({
+    runId: "find-1",
+    directory: join(dir, "state/estafeta/traces"),
+    context: {
+      "estafeta.contract.id": "find",
+      "estafeta.contract.kind": "locate",
+      "estafeta.profile": "daily",
+      "gen_ai.agent.name": "codex",
+      "estafeta.backend": "codex",
+      "estafeta.billing": "flat",
+      "gen_ai.request.model": "m",
+      "estafeta.version.estafeta": "0.0.0",
+    },
+  });
+  recordRun(recorder.finish({ status: "succeeded" }), ledger);
+  appendFileSync(ledger, '{"schema_version":2}\n');
+
+  const table = estafeta(["history"], { env });
+  assert.equal(table.status, 0);
+  assert.match(table.stdout, /\ndaily +1 +1 /);
+  assert.match(
+    table.stderr,
+    /runs\.jsonl: warning: line 2: .*newer estafeta\n$/,
+  );
+
+  const json = estafeta(["history", "--json", "--profile", "daily"], { env });
+  const report = JSON.parse(json.stdout);
+  assert.deepEqual(check("cli-history", report, { trusted: true }), []);
+  assert.equal(report.profiles[0].runs, 1);
+  assert.equal(report.skipped.length, 1);
+  assert.match(
+    estafeta(["history", "--profile", "x"], { env }).stdout,
+    /^No runs/,
+  );
+});
+
 test("a wrong command line is a usage error", () => {
-  for (const args of [["profiles", "x"], ["nope"], ["validate", "--nope"]]) {
+  for (const args of [
+    ["profiles", "x"],
+    ["nope"],
+    ["validate", "--nope"],
+    ["history", "x"],
+    ["history", "--since", "soon"],
+    ["profiles", "--since", "2026-12-24"],
+    ["validate", "--profile", "daily"],
+  ]) {
     const run = estafeta(args);
     assert.equal(run.status, 2);
     assert.equal(run.stdout, "");

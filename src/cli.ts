@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { formatProfiles, listProfiles } from "./commands/profiles.ts";
 import { validate } from "./commands/validate.ts";
+import { formatHistory, history, parseSince } from "./ledger/history.ts";
+import { ledgerFile, readLedger } from "./ledger/ledger.ts";
 import { InputError, oneLine } from "./validation.ts";
 
 const HELP = `Usage: estafeta [options] <command>
@@ -11,11 +13,15 @@ Hands scoped contracts to coding agents and returns verified results.
 Commands:
   validate [<contract>...]  Check the configuration and these contracts
   profiles                  List the profiles, and how each one is billed
+  history                   Add up the recorded runs per profile
 
 Options:
-      --json     Print the result of a command as JSON
-  -h, --help     Show this help
-  -V, --version  Show the version
+      --json            Print the result of a command as JSON
+      --profile <name>  history: only the runs of this profile
+      --since <time>    history: only the runs since this date (UTC), or this
+                        time with its zone, such as 2026-12-24T10:00Z
+  -h, --help            Show this help
+  -V, --version         Show the version
 `;
 
 function version(): string {
@@ -69,6 +75,27 @@ function runProfiles(rest: string[], json: boolean): number {
   return 0;
 }
 
+function runHistory(
+  rest: string[],
+  json: boolean,
+  {
+    profile,
+    since,
+  }: { profile?: string | undefined; since?: string | undefined },
+): number {
+  if (rest.length) return fail(`history takes no argument: ${rest[0]}`);
+  const file = ledgerFile();
+  const from = since === undefined ? undefined : parseSince(since);
+  const report = history(readLedger(file), file, { profile, since: from });
+  if (json) printJson(report);
+  else {
+    for (const { line, message } of report.skipped)
+      printError(file, "warning", `line ${line}`, message);
+    print(formatHistory(report));
+  }
+  return 0;
+}
+
 /** Runs the CLI and returns its exit code: 0 on success, 2 on a wrong input. */
 export function main(args: string[]): number {
   try {
@@ -79,6 +106,8 @@ export function main(args: string[]): number {
         help: { type: "boolean", short: "h" },
         version: { type: "boolean", short: "V" },
         json: { type: "boolean", default: false },
+        profile: { type: "string" },
+        since: { type: "string" },
       },
     });
     const [command, ...rest] = positionals;
@@ -90,11 +119,16 @@ export function main(args: string[]): number {
       print(`${version()}\n`);
       return 0;
     }
+    for (const option of ["profile", "since"] as const)
+      if (command !== "history" && values[option] !== undefined)
+        return fail(`--${option} is only for history`);
     switch (command) {
       case "validate":
         return runValidate(rest, values.json);
       case "profiles":
         return runProfiles(rest, values.json);
+      case "history":
+        return runHistory(rest, values.json, values);
       default:
         return fail(`unknown command: ${command}; see estafeta --help`);
     }
