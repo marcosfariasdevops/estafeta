@@ -94,7 +94,7 @@ n=$(cat "${bin}/$id.n" 2>/dev/null || echo 0)
 echo $((n + 1)) > "${bin}/$id.n"
 [ "$n" -le "$last" ] || n=$last
 file="${bin}/$id.$n.json"
-if grep -q '^{"httpError"' "$file"; then cat "$file"; exit 1; fi
+if grep -q '^{"httpError"' "$file"; then cat "$file"; echo "gh: Bad gateway" >&2; exit 1; fi
 while [ $# -gt 0 ] && [ "$1" != --jq ]; do shift; done
 jq -r "\${2:-.}" "$file"
 `,
@@ -227,7 +227,7 @@ test("ci does not take an answer that failed for one without checks", () => {
   assert.match(flaky.output, /FAIL x/);
   const down = ci([], [], undefined, { [readRuns]: httpError });
   assert.equal(down.status, 1);
-  assert.match(down.output, /could not read the checks/);
+  assert.match(down.output, /could not read the checks.*gh: Bad gateway/s);
   assert.doesNotMatch(down.output, /no check has started/);
 });
 

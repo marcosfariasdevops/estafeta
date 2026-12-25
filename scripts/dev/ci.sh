@@ -12,6 +12,8 @@ if [ "${1:-}" = --full-log ]; then full_log=1; shift; fi
 pr=${1:-}
 [ -n "$pr" ] || pr=$(gh pr view --json number | jq -r .number)
 read_head() { gh pr view "$pr" --json headRefOid --jq .headRefOid; }
+problem=$(mktemp)
+trap 'rm -f "$problem"' EXIT
 said=
 waited=0
 unread=0
@@ -22,10 +24,10 @@ while :; do
     [ "$head" = "$last" ] || waited=0
     last=$head
     # a failed call says nothing about the checks, and gh prints the body of an error too
-    if ! runs=$(gh api "repos/{owner}/{repo}/commits/$head/check-runs?filter=latest" --jq '{check_runs: (.check_runs | sort_by(.id) | group_by(.name) | map(last))}' 2>/dev/null) ||
-        ! status=$(gh api "repos/{owner}/{repo}/commits/$head/status" 2>/dev/null); then
+    if ! runs=$(gh api "repos/{owner}/{repo}/commits/$head/check-runs?filter=latest" --jq '{check_runs: (.check_runs | sort_by(.id) | group_by(.name) | map(last))}' 2>"$problem") ||
+        ! status=$(gh api "repos/{owner}/{repo}/commits/$head/status" 2>"$problem"); then
         if [ "$unread" -ge "$start_timeout" ]; then
-            echo "ci.sh: could not read the checks of #$pr for $unread s: see gh api rate_limit and githubstatus.com" >&2
+            echo "ci.sh: could not read the checks of #$pr for $unread s: $(tail -n 1 "$problem")" >&2
             exit 1
         fi
         sleep "$interval"
