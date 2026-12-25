@@ -644,7 +644,7 @@ function checkCommand(
   if (command === "node") return ok(name, command);
   const add = "add its directory to tools of the sandbox policy";
   const file = isAbsolute(command)
-    ? [normalize(command)].find(isProgram)
+    ? [command].find(isProgram)
     : command.includes("/")
       ? undefined
       : find(command, directories);
@@ -674,7 +674,7 @@ function checkCommand(
   if (missing !== undefined)
     return failed(
       name,
-      missing === file
+      missing === normalize(file)
         ? `the jail does not have ${file}`
         : `${file} is a link to ${missing}, which the jail does not have`,
       add,

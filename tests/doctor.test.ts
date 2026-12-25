@@ -502,6 +502,11 @@ test("the tools and the programs of MCP servers must be in the jail", () => {
   put("uv/uvx", "", 0o755);
   more([join(home, "uv")], "uvx");
   only(problems("mcp"), "warning", /pypi\.org.*files\.pythonhosted\.org/);
+  // a .. after a link is the directory above its target
+  mkdirSync(join(home, "other/dir"), { recursive: true });
+  symlinkSync(join(home, "other/dir"), join(home, "away"));
+  more([join(home, "bin")], `${home}/away/../bin/docs-server`);
+  only(problems("mcp"), "failed", /is not a program here/);
   more([], `${home}//bin/docs-server`);
   only(problems("mcp"), "failed", /the jail does not have .*docs-server/);
   more([], "sh", 'env = ["DOCS_KEY"]');
