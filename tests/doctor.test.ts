@@ -242,6 +242,11 @@ test("the sandbox is tried with the options of a run, and starts only true", () 
     "--clean",
     "--no-save-config",
     "--no-update-check",
+    "--no-toolchains",
+    "--no-mise",
+    "--no-agent-state",
+    "--no-gpu",
+    "--no-display",
     "--no-network",
     "--allow-host",
     "--map",
@@ -494,6 +499,11 @@ test("the tools and the programs of MCP servers must be in the jail", () => {
     ),
   );
   assert.deepEqual(problems("mcp"), []);
+  put("uv/uvx", "", 0o755);
+  more([join(home, "uv")], "uvx");
+  only(problems("mcp"), "warning", /pypi\.org.*files\.pythonhosted\.org/);
+  more([], `${home}//bin/docs-server`);
+  only(problems("mcp"), "failed", /the jail does not have .*docs-server/);
   more([], "sh", 'env = ["DOCS_KEY"]');
   only(problems("mcp"), "failed", /DOCS_KEY: is not set/);
   assert.deepEqual(problems("mcp", { DOCS_KEY: KEY }), []);
@@ -509,6 +519,8 @@ test("the jail has the system and the tools, under their own names", () => {
   symlinkSync("tool", join(home, "real/bin/near"));
   symlinkSync(join(home, "real/bin/tool"), join(home, "real/bin/far"));
   symlinkSync(join(home, "real"), join(home, "link"));
+  put("outside/tool", "", 0o755);
+  symlinkSync("../outside", join(home, "real/out"));
   const link = join(home, "link");
   const real = join(home, "real");
   assert.equal(missingInJail("/opt/x/tool", []), undefined);
@@ -520,6 +532,11 @@ test("the jail has the system and the tools, under their own names", () => {
   // the target of the link has no place of its own there
   assert.equal(missingInJail(`${link}/bin/far`, [link]), `${real}/bin/tool`);
   assert.equal(missingInJail(`${real}/bin/tool`, [link]), `${real}/bin/tool`);
+  // in another tool, it stays a link
+  assert.equal(
+    missingInJail(`${real}/out/tool`, [real, `${real}/out`]),
+    join(home, "outside/tool"),
+  );
   symlinkSync("loop", join(home, "real/bin/loop"));
   assert.ok(missingInJail(`${real}/bin/loop`, [real]));
 });

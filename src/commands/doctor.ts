@@ -11,7 +11,14 @@ import {
   statSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+} from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { harnesses } from "../config/harnesses.ts";
 import { type ResolvedSession, resolveProfile } from "../config/resolve.ts";
@@ -561,20 +568,23 @@ export function missingInJail(
       continue;
     }
     const next = join(at, part);
-    const root = roots
+    const holders = roots
       .filter((root) => inside(next, root))
-      .sort((a, b) => b.length - a.length)[0];
-    if (root === undefined) {
+      .sort((a, b) => b.length - a.length);
+    if (!holders.length) {
       // a directory above a root is there, but only as the way to it
       if (!roots.some((root) => inside(root, next)))
         return join(next, ...rest.reverse());
       at = next;
       continue;
     }
-    const target =
-      tools.includes(root) && next === root
-        ? undefined
-        : readLink(join(real(root), relative(root, next)));
+    // a tool is mounted as a directory, but inside another one it stays what it is there
+    const holder = holders.find((root) => root !== next);
+    const target = holder
+      ? readLink(join(real(holder), relative(holder, next)))
+      : SYSTEM.includes(next)
+        ? readLink(next)
+        : undefined;
     if (target === undefined) at = next;
     else if (++links > 40) return next;
     else {
@@ -602,10 +612,10 @@ function readLink(path: string): string | undefined {
 }
 
 /** Programs that fetch what they run, and from where. */
-const fetchers: Record<string, string> = {
-  npx: "registry.npmjs.org",
-  bunx: "registry.npmjs.org",
-  uvx: "pypi.org",
+const fetchers: Record<string, string[]> = {
+  npx: ["registry.npmjs.org"],
+  bunx: ["registry.npmjs.org"],
+  uvx: ["pypi.org", "files.pythonhosted.org"],
 };
 
 function checkServers({ mcp, sandbox }: ResolvedSession): DoctorCheck[] {
@@ -634,7 +644,7 @@ function checkCommand(
   if (command === "node") return ok(name, command);
   const add = "add its directory to tools of the sandbox policy";
   const file = isAbsolute(command)
-    ? [command].find(isProgram)
+    ? [normalize(command)].find(isProgram)
     : command.includes("/")
       ? undefined
       : find(command, directories);
@@ -669,12 +679,14 @@ function checkCommand(
         : `${file} is a link to ${missing}, which the jail does not have`,
       add,
     );
-  const registry = fetchers[basename(file)];
-  return registry && !allow_hosts.includes(registry)
+  const hosts = (fetchers[basename(file)] ?? []).filter(
+    (host) => !allow_hosts.includes(host),
+  );
+  return hosts.length
     ? warning(
         name,
-        `${file} gets its package from ${registry}, which the jail does not reach`,
-        "install the server and name its program, or add the host to allow_hosts of the sandbox policy",
+        `${file} gets its package from ${hosts.join(" and ")}, which the jail does not reach`,
+        "install the server and name its program, or add what is missing to allow_hosts of the sandbox policy",
       )
     : ok(name, file);
 }
