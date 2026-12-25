@@ -66,9 +66,10 @@ The gate posts a commit status `review` for the current head. A new push needs a
 
 Both workflows run as the pull request has them, and the rulesets ask only for the names `check` and `review`, not for who reports them. A pull request can therefore change a workflow, or add one, so that it reports success for both:
 
-- Someone who can push a branch to this repository can also set the status `review` directly, or write the verdict, because the gate trusts reviews of the author and of collaborators.
+- Someone who can push a branch to this repository can also set the status `review` directly.
 - A pull request from a fork has a token that can only read. That does not stop it: GitHub reports each job under its name without any permission, so a job named `check` or `review` that does nothing should count. This follows from how the rulesets are set and was not tried with a fork.
+- In both cases the author can also write the verdict, because the gate trusts reviews of the author, whatever access they have, and of collaborators.
 
-What holds is that someone with write access has to merge. Before that, read each change below `.github/` and `scripts/`, whose tier is always deep, and let the workflows of a new contributor run only after a look at them (the approval setting of Actions). `finish.sh` also asks the review gate again with the scripts of the local checkout, but it does not repeat `check`.
+What holds is that someone with write access has to merge. Before that, read each change below `.github/` and `scripts/`, whose tier is always deep, and let the workflows of a new contributor run only after a look at them (the approval setting of Actions). `finish.sh` also asks the review gate again with the scripts of the local checkout, but it does not repeat `check`, and a verdict of the author passes there too.
 
 A `review` workflow that runs from the base branch (`pull_request_target`) would not close this, because any other job can use the same name. So the gate protects against mistakes, not against someone who wants to get around it. #54 is about who may give a verdict.

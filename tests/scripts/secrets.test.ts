@@ -66,12 +66,12 @@ chmodSync(join(quiet, "gitleaks"), 0o755);
 /** The programs that the script needs, and no gitleaks. */
 const plain = "/usr/bin:/bin";
 
-function scan(cwd: string, target = "base..HEAD", path = plain) {
+function scan(cwd: string, target = "base..HEAD", path = plain, env = {}) {
   return spawnSync("sh", ["scripts/check/secrets.sh", target], {
     cwd,
     encoding: "utf8",
     timeout: 30_000,
-    env: { PATH: path, HOME: root },
+    env: { PATH: path, HOME: root, ...env },
   });
 }
 
@@ -176,4 +176,24 @@ test("gitleaks reads the range too, and its answer counts", () => {
   chmodSync(join(loud, "gitleaks"), 0o755);
   for (const target of ["base..HEAD", "--staged"])
     assert.equal(scan(cwd, target, `${loud}:${plain}`).status, 1, target);
+});
+
+test("gitleaks gets the output of git without colors, and the caller's settings", () => {
+  const { cwd, git, commit } = repository();
+  commit("clean\n");
+  git("config", "color.diff", "always");
+  const asks = join(root, "asks");
+  mkdirSync(asks);
+  writeFileSync(
+    join(asks, "gitleaks"),
+    "#!/bin/sh\ngit config color.diff\ngit config caller.setting\n",
+  );
+  chmodSync(join(asks, "gitleaks"), 0o755);
+  const { status, stdout } = scan(cwd, "base..HEAD", `${asks}:${plain}`, {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "caller.setting",
+    GIT_CONFIG_VALUE_0: "kept",
+  });
+  assert.equal(stdout, "false\nkept\n");
+  assert.equal(status, 0);
 });

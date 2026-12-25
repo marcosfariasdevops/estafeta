@@ -36,7 +36,8 @@ else
 fi
 if command -v gitleaks >/dev/null 2>&1; then
     # it reads the output of git, and colors would hide a key from it
-    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=color.ui GIT_CONFIG_VALUE_0=false
+    n=${GIT_CONFIG_COUNT:-0}
+    export "GIT_CONFIG_KEY_$n=color.diff" "GIT_CONFIG_VALUE_$n=false" "GIT_CONFIG_COUNT=$((n + 1))"
     if [ "$target" = --staged ]; then
         gitleaks git --staged --pre-commit --no-banner --redact . || bad=1
     else
