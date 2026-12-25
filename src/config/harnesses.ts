@@ -33,7 +33,7 @@ export const harnesses: Record<Harness, HarnessFacts> = {
       billing: (_, model) =>
         model.startsWith("opencode-go/") ? "flat" : "metered",
       // only this account is used, and it is a key
-      end: (login) => (at(login, "opencode") ? "never" : undefined),
+      end: (login) => (field(login, "opencode", "key") ? "never" : undefined),
     },
   },
   codex: {
@@ -66,7 +66,10 @@ export const harnesses: Record<Harness, HarnessFacts> = {
         )
           ? "flat"
           : "metered",
-      end: (login) => time(at(login, "claudeAiOauth", "expiresAt")),
+      end: (login) =>
+        field(login, "claudeAiOauth", "accessToken")
+          ? time(at(login, "claudeAiOauth", "expiresAt"))
+          : undefined,
     },
   },
   antigravity: {

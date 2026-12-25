@@ -5,12 +5,13 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { loadConfig } from "../config/config.ts";
 import { harnesses } from "../config/harnesses.ts";
 import { type ResolvedSession, resolveProfile } from "../config/resolve.ts";
@@ -19,9 +20,8 @@ import type {
   DoctorCheck,
   DoctorReport,
   Harness,
-  McpServer,
 } from "../generated/schemas.ts";
-import { configFile, followLinks, openCodeLogins } from "../paths.ts";
+import { configFile, openCodeLogins } from "../paths.ts";
 import { inside, missingTools } from "../policy/protected.ts";
 
 /** A program that estafeta starts, and the version it was tested with. */
@@ -77,7 +77,7 @@ export function diagnose(profile: string): DoctorReport {
     ...checkProgram(tested.acpx),
     ...sessions.flatMap((session, i) =>
       [
-        ...checkProgram(tested[session.harness]),
+        ...checkHarness(session),
         ...checkVariables(session),
         ...checkLogin(session),
         ...checkSkills(kinds.map((all) => all[i] as ResolvedSession)),
@@ -136,8 +136,11 @@ function isProgram(file: string): boolean {
 const findInPath = (program: string) =>
   find(program, (process.env.PATH ?? "").split(":"));
 
-/** Runs a program of the host for a moment, without the keys of the user. */
-function run(file: string, args: string[], cwd?: string) {
+/**
+ * Runs a program of the host for a moment, without the keys of the user. It does
+ * not start in the directory of the caller, whose files could change what it does.
+ */
+function run(file: string, args: string[], cwd = "/") {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
       /^(PATH|HOME|USER|LANG|XDG_\w+|DBUS_SESSION_BUS_ADDRESS|BWRAP_BIN)$/.test(
@@ -237,6 +240,20 @@ function packageVersion(
   return undefined;
 }
 
+function checkHarness({ harness }: ResolvedSession): DoctorCheck[] {
+  const checks = checkProgram(tested[harness]);
+  return harness === "antigravity"
+    ? [
+        failed(
+          harness,
+          "estafeta does not run Antigravity yet, because the exact host of its models is not known (#102)",
+          "use a profile with another harness",
+        ),
+        ...checks,
+      ]
+    : checks;
+}
+
 /** What ai-jail says about itself, and whether it starts with the options of a run. */
 function checkJail(): DoctorCheck[] {
   const entry = tested["ai-jail"];
@@ -273,7 +290,16 @@ function tryJail(
   file: string,
   backendUnavailable: unknown,
 ): DoctorCheck {
-  const top = mkdtempSync(join(tmpdir(), "estafeta-doctor-"));
+  let top: string;
+  try {
+    top = mkdtempSync(join(tmpdir(), "estafeta-doctor-"));
+  } catch {
+    return failed(
+      "sandbox",
+      `there can be no directory in ${tmpdir()} to try it`,
+      "set TMPDIR to a directory that exists and that you can write to",
+    );
+  }
   try {
     const place = (name: string) => {
       mkdirSync(join(top, name));
@@ -297,8 +323,8 @@ function tryJail(
     if (status !== null && status === backendUnavailable)
       return failed(
         "sandbox",
-        "ai-jail has nothing to build a jail with",
-        "install bubblewrap (bwrap) with the package manager of the system",
+        "ai-jail cannot build a jail with bubblewrap (bwrap)",
+        "install or repair bubblewrap with the package manager of the system",
       );
     return failed(
       "sandbox",
@@ -313,7 +339,14 @@ function tryJail(
 /** Whether systemd can put limits on a whole run (ADR 0002). */
 function hasUserSystemd(): boolean {
   const file = findInPath("systemd-run");
-  const limits = ["-p", "MemoryMax=64M", "-p", "TasksMax=16"];
+  // an older systemd does not know all of them for a scope
+  const limits = [
+    "MemoryMax=64M",
+    "MemorySwapMax=0",
+    "TasksMax=16",
+    "CPUQuota=100%",
+    "OOMPolicy=kill",
+  ].flatMap((limit) => ["-p", limit]);
   return (
     file !== undefined &&
     run(file, ["--user", "--scope", "--quiet", ...limits, "--", "true"])
@@ -326,13 +359,13 @@ function checkLimits(
   systemd: boolean,
 ): DoctorCheck {
   if (systemd) return ok("systemd", "can limit a whole run");
-  const message = "there is no systemd of the user to limit a whole run";
+  const message = "there is no systemd of the user that can limit a whole run";
   return sandbox.allow_without_cgroup
     ? warning("systemd", message, "the limits are per process only")
     : failed(
         "systemd",
         message,
-        "log in with a systemd session, or set allow_without_cgroup in the sandbox policy to accept limits per process",
+        "use a session with a systemd of the user, version 253 or later, or set allow_without_cgroup in the sandbox policy to accept limits per process",
       );
 }
 
@@ -356,36 +389,62 @@ function checkVariables({ backend, mcp }: ResolvedSession): DoctorCheck[] {
 /** The time limit of a contract that does not set one, in milliseconds. */
 const RUN = 1_800_000;
 
-const signIn: Partial<Record<Harness, string>> = {
-  opencode: "sign in with: opencode auth login",
-  codex: "start codex once on this computer and sign in",
-  claude: "start claude once on this computer and sign in",
-  antigravity: "start agy once on this computer and sign in",
+/** The program of the host that has the login of a harness. */
+const owner: Partial<Record<Harness, string>> = {
+  codex: "codex",
+  claude: "claude",
+  antigravity: "agy",
 };
 
 /** The login of the harness, when the backend has none, and what it can cost. */
-function checkLogin({ harness, backend }: ResolvedSession): DoctorCheck[] {
-  const cost = backend.needsAuthorization
-    ? [
-        warning(
-          "billing",
-          `${backend.name} is ${backend.billing}${backend.overflow ? `, and its overflow is ${backend.overflow}` : ""}, so a run can cost money`,
-          "each run needs --allow-metered",
-        ),
-      ]
-    : [];
+function checkLogin({
+  harness,
+  model,
+  backend,
+}: ResolvedSession): DoctorCheck[] {
+  const { name } = backend;
+  const cost = !backend.needsAuthorization
+    ? []
+    : backend.billing === "flat"
+      ? [
+          warning(
+            "billing",
+            `the plan of ${name} may charge after its limit`,
+            `look at the setting of the account and write overflow = "refuse" in backends.${name}, or allow each run to cost money with --allow-metered`,
+          ),
+        ]
+      : [
+          warning(
+            "billing",
+            `${name} is ${backend.billing}, so a run costs money`,
+            "allow each run with --allow-metered",
+          ),
+        ];
   const { login } = harnesses[harness];
   if (backend.endpoint || !login) return cost;
+  if (harness === "opencode" && !/^opencode(-go)?\//.test(model))
+    return [
+      failed(
+        "login",
+        "the model belongs to a service whose login estafeta does not take",
+        "use a model id that starts with opencode-go/ or opencode/",
+      ),
+      ...cost,
+    ];
   const file =
     harness === "opencode"
       ? openCodeLogins()
       : join(homedir(), login.file ?? "");
-  const fix = signIn[harness] ?? "";
+  const start = `start ${owner[harness]} once on this computer`;
+  const signIn =
+    harness === "opencode"
+      ? "sign in with: opencode auth login"
+      : `${start} and sign in`;
   let text: string;
   try {
     text = readFileSync(file, "utf8");
   } catch {
-    return [failed("login", `${file} cannot be read`, fix)];
+    return [failed("login", `${file} cannot be read`, signIn)];
   }
   let content: unknown;
   try {
@@ -396,7 +455,11 @@ function checkLogin({ harness, backend }: ResolvedSession): DoctorCheck[] {
   const end = login.end(content);
   if (end === undefined)
     return [
-      failed("login", `${file} has a format that estafeta does not know`, fix),
+      failed(
+        "login",
+        `${file} has a format that estafeta does not know`,
+        signIn,
+      ),
     ];
   if (end === "never") return [ok("login", file), ...cost];
   if (end === "unknown")
@@ -404,19 +467,20 @@ function checkLogin({ harness, backend }: ResolvedSession): DoctorCheck[] {
       warning(
         "login",
         `${file} is there, but its end is not known`,
-        "if a run is refused, start the harness once on this computer",
+        `if a run is refused, ${start}`,
       ),
       ...cost,
     ];
   const at = new Date(end).toISOString();
   const left = end - Date.now();
-  if (left <= 0) return [failed("login", `ended at ${at}`, fix)];
+  const renew = `${start}, which renews it`;
+  if (left <= 0) return [failed("login", `ended at ${at}`, renew)];
   return [
     left < RUN
       ? warning(
           "login",
           `ends at ${at}, before the usual time limit of a run (30 minutes)`,
-          fix,
+          renew,
         )
       : ok("login", `ends at ${at}`),
     ...cost,
@@ -478,59 +542,139 @@ const SYSTEM = [
   "/etc/alternatives",
 ];
 
+/**
+ * Where a path leads to a place that the jail does not have. The jail has a
+ * tool only under the name in the configuration, not where that leads to.
+ */
+export function missingInJail(
+  path: string,
+  tools: string[],
+): string | undefined {
+  const roots = [...SYSTEM, ...tools];
+  const rest = path.split("/").filter(Boolean).reverse();
+  let at = "/";
+  let links = 0;
+  for (let part = rest.pop(); part !== undefined; part = rest.pop()) {
+    if (part === ".") continue;
+    if (part === "..") {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, part);
+    const root = roots
+      .filter((root) => inside(next, root))
+      .sort((a, b) => b.length - a.length)[0];
+    if (root === undefined) {
+      // a directory above a root is there, but only as the way to it
+      if (!roots.some((root) => inside(root, next)))
+        return join(next, ...rest.reverse());
+      at = next;
+      continue;
+    }
+    const target =
+      tools.includes(root) && next === root
+        ? undefined
+        : readLink(join(real(root), relative(root, next)));
+    if (target === undefined) at = next;
+    else if (++links > 40) return next;
+    else {
+      if (isAbsolute(target)) at = "/";
+      rest.push(...target.split("/").filter(Boolean).reverse());
+    }
+  }
+  return roots.some((root) => inside(at, root)) ? undefined : at;
+}
+/** `/bin` can be a link itself, and the jail has it as one. */
+function real(root: string): string {
+  if (SYSTEM.includes(root)) return root;
+  try {
+    return realpathSync(root);
+  } catch {
+    return root;
+  }
+}
+function readLink(path: string): string | undefined {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Programs that fetch what they run, and from where. */
+const fetchers: Record<string, string> = {
+  npx: "registry.npmjs.org",
+  bunx: "registry.npmjs.org",
+  uvx: "pypi.org",
+};
+
 function checkServers({ mcp, sandbox }: ResolvedSession): DoctorCheck[] {
-  const reachable = [
-    ...SYSTEM,
-    ...sandbox.tools.flatMap((t) => followLinks(t)),
-  ];
+  const { tools } = sandbox;
   const directories = [
-    ...sandbox.tools.flatMap((tool) => [tool, join(tool, "bin")]),
+    ...tools.flatMap((tool) => [tool, join(tool, "bin")]),
     ...["/usr/local/bin", "/usr/bin", "/bin"],
   ];
   return Object.entries(mcp).flatMap(
-    ([server, { command }]: [string, McpServer]) => {
-      const name = `mcp.${server}`;
-      // the configuration checks the host of a server with a url
-      if (command === undefined) return [];
-      // the jail always has the Node of estafeta
-      if (command === "node") return [ok(name, command)];
-      const add = "add its directory to tools of the sandbox policy";
-      if (command.includes("/") && !isAbsolute(command))
-        return [
-          warning(
-            name,
-            `${command} depends on the directory of the run, so it was not checked`,
-            "use an absolute path or a name in PATH",
-          ),
-        ];
-      const file = isAbsolute(command)
-        ? [command].find(isProgram)
-        : find(command, directories);
-      if (!file) {
-        const host = isAbsolute(command) ? undefined : findInPath(command);
-        return [
-          host
-            ? failed(name, `the jail does not have ${host}`, add)
-            : failed(
-                name,
-                `${command} is not a program here`,
-                `install it, and ${add}`,
-              ),
-        ];
-      }
-      const lost = followLinks(file).find(
-        (step) => !reachable.some((path) => inside(step, path)),
-      );
-      if (lost === undefined) return [ok(name, file)];
-      return [
-        lost === file
-          ? failed(name, `the jail does not have ${file}`, add)
-          : failed(
-              name,
-              `${file} is a link to ${lost}, which the jail does not have`,
-              add,
-            ),
-      ];
-    },
+    // the configuration checks the host of a server with a url
+    ([server, { command }]) =>
+      command === undefined
+        ? []
+        : [checkCommand(`mcp.${server}`, command, directories, sandbox)],
   );
+}
+
+/** The command can hold a key by mistake, so only a program that exists is named. */
+function checkCommand(
+  name: string,
+  command: string,
+  directories: string[],
+  { tools, allow_hosts }: ResolvedSession["sandbox"],
+): DoctorCheck {
+  // the jail always has the Node of estafeta
+  if (command === "node") return ok(name, command);
+  const add = "add its directory to tools of the sandbox policy";
+  const file = isAbsolute(command)
+    ? [command].find(isProgram)
+    : command.includes("/")
+      ? undefined
+      : find(command, directories);
+  if (!file) {
+    if (/\s/.test(command))
+      return failed(
+        name,
+        "its command has a space and is not a program",
+        "put only the program in command, and the rest in args",
+      );
+    if (command.includes("/") && !isAbsolute(command))
+      return warning(
+        name,
+        "its command depends on the directory of the run, so it was not checked",
+        "use an absolute path or the name of a program",
+      );
+    const host = isAbsolute(command) ? undefined : findInPath(command);
+    return host
+      ? failed(name, `the jail does not have ${host}`, add)
+      : failed(
+          name,
+          "its command is not a program here",
+          `install it, and ${add}`,
+        );
+  }
+  const missing = missingInJail(file, tools);
+  if (missing !== undefined)
+    return failed(
+      name,
+      missing === file
+        ? `the jail does not have ${file}`
+        : `${file} is a link to ${missing}, which the jail does not have`,
+      add,
+    );
+  const registry = fetchers[basename(file)];
+  return registry && !allow_hosts.includes(registry)
+    ? warning(
+        name,
+        `${file} gets its package from ${registry}, which the jail does not reach`,
+        "install the server and name its program, or add the host to allow_hosts of the sandbox policy",
+      )
+    : ok(name, file);
 }

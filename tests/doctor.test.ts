@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkPlatform } from "../src/commands/doctor.ts";
+import { checkPlatform, missingInJail } from "../src/commands/doctor.ts";
 import type { DoctorCheck, DoctorReport } from "../src/generated/schemas.ts";
 import { check } from "../src/validation.ts";
 
@@ -255,6 +255,36 @@ test("the sandbox is tried with the options of a run, and starts only true", () 
     assert.ok(run[0]?.includes(` ${option} `), option);
 });
 
+test("all limits of a run are tried", () => {
+  problems("daily");
+  const calls = readFileSync(join(home, "calls"), "utf8");
+  const [run = ""] = calls.split("\n").filter((l) => l.includes("--scope"));
+  for (const limit of [
+    "MemoryMax",
+    "MemorySwapMax",
+    "TasksMax",
+    "CPUQuota",
+    "OOMPolicy",
+  ])
+    assert.ok(run.includes(` -p ${limit}=`), limit);
+});
+
+test("a temporary directory that is not there is a problem of the sandbox", () => {
+  only(
+    problems("daily", { TMPDIR: join(home, "none") }),
+    "failed",
+    /sandbox: .*TMPDIR/,
+  );
+});
+
+test("programs run outside the directory of the caller, and only from absolute places", () => {
+  program("systemd-run", `pwd > ${home}/cwd`);
+  problems("daily");
+  assert.equal(readFileSync(join(home, "cwd"), "utf8"), "/\n");
+  const names = problems("daily", { PATH: "bin" }).map(({ name }) => name);
+  assert.ok(names.includes("ai-jail") && names.includes("acpx"));
+});
+
 test("without a user systemd, the policy has to accept it", () => {
   program("systemd-run", "exit 1");
   only(problems("daily"), "failed", /systemd: .*allow_without_cgroup/);
@@ -267,7 +297,7 @@ test("without a user systemd, the policy has to accept it", () => {
 test("the login is checked without printing it", () => {
   const login = (content: unknown) => put(".codex/auth.json", content);
   rmSync(join(home, ".codex/auth.json"));
-  only(problems("own"), "failed", /login: .*auth\.json.*codex/);
+  only(problems("own"), "failed", /login: .*auth\.json.*codex.*sign in/);
   for (const content of [
     `{"${TOKEN}`,
     "[]",
@@ -279,7 +309,7 @@ test("the login is checked without printing it", () => {
     only(problems("own"), "failed", /login: .*format/);
   }
   login(codexLogin(Date.now() - HOUR));
-  only(problems("own"), "failed", /login: ended .*start codex once/i);
+  only(problems("own"), "failed", /login: ended .*start codex once .*renews/);
   login(codexLogin(Date.now() + HOUR / 4));
   only(problems("own"), "warning", /login: ends .*time limit/);
   // a key costs money and has no end
@@ -297,6 +327,9 @@ model = "m"
 [profiles.oc]
 harness = "opencode"
 model = "opencode-go/m"
+[profiles.other]
+harness = "opencode"
+model = "anthropic/m"
 [backends.claude]
 overflow = "refuse"
 [backends.antigravity]
@@ -324,12 +357,25 @@ overflow = "refuse"
   assert.deepEqual(problems("cc"), []);
   claude(Date.now() - 1);
   only(problems("cc"), "failed", /login: ended/);
-  claude("soon");
+  for (const end of ["soon", 1e300]) {
+    claude(end);
+    only(problems("cc"), "failed", /login: .*format/);
+  }
+  put(".claude/.credentials.json", {
+    claudeAiOauth: { expiresAt: Date.now() + HOUR, subscriptionType: "max" },
+  });
   only(problems("cc"), "failed", /login: .*format/);
 
   const agy = ".gemini/antigravity-cli/antigravity-oauth-token-unified";
   put(agy, { auth_method: "consumer", refresh_token: TOKEN });
-  only(problems("agy"), "warning", /login: .*end.*not known/);
+  // it stays off until its exact host is known, whatever its login is
+  const agyProblems = problems("agy");
+  assert.match(agyProblems[0]?.message ?? "", /Antigravity.*#102/);
+  only(
+    agyProblems.filter(({ name }) => name === "login"),
+    "warning",
+    /login: .*end.*not known/,
+  );
   put(agy, { refresh_token: TOKEN });
   only(
     problems("agy").filter(({ name }) => name === "login"),
@@ -339,10 +385,22 @@ overflow = "refuse"
 
   const oc = ".local/share/opencode/auth.json";
   only(problems("oc"), "failed", /login: .*opencode auth login/);
-  put(oc, { other: { type: "api", key: TOKEN } });
-  only(problems("oc"), "failed", /login: .*opencode auth login/);
+  for (const logins of [
+    { other: { type: "api", key: TOKEN } },
+    { opencode: {} },
+    { opencode: { type: "api", key: "" } },
+  ]) {
+    put(oc, logins);
+    only(problems("oc"), "failed", /login: .*opencode auth login/);
+  }
   put(oc, { opencode: { type: "api", key: TOKEN } });
   assert.deepEqual(problems("oc"), []);
+  // another service has another login, which estafeta does not take
+  only(
+    problems("other").filter(({ name }) => name === "login"),
+    "failed",
+    /login: .*opencode-go\//,
+  );
   put("data/opencode/auth.json", {});
   only(
     problems("oc", { XDG_DATA_HOME: join(home, "data") }),
@@ -362,11 +420,25 @@ test("a profile that can cost money says so", () => {
   );
 });
 
+test("a plan that may charge after its limit says how to settle it", () => {
+  put(
+    ".config/estafeta/profiles.toml",
+    CONFIG.replace('[backends.codex]\noverflow = "refuse"\n', ""),
+  );
+  only(
+    problems("own"),
+    "warning",
+    /billing: .*limit.*overflow = "refuse" in backends\.codex.*--allow-metered/,
+  );
+});
+
 test("an active skill is refused, and an available one is a warning", () => {
   config(
     '[[skill_rules]]\nmodel = "m"\nkinds = ["implement"]\nactive = ["one"]\n',
   );
   only(problems("daily"), "failed", /skills: .*implement \(one\)/);
+  config('[[skill_rules]]\nkinds = ["review"]\nactive = ["one"]\n');
+  only(problems("daily"), "failed", /skills: .*review \(one\)/);
   config('[[skill_rules]]\navailable = ["two"]\n');
   only(problems("daily"), "warning", /skills: .*two/);
 });
@@ -400,9 +472,56 @@ test("the tools and the programs of MCP servers must be in the jail", () => {
   symlinkSync(join(home, "bin/docs-server"), join(home, "links/linked"));
   more([join(home, "links")], "linked");
   only(problems("mcp"), "failed", /mcp\.docs: .*link/);
+  // the command can hold a key, so only a program that exists is named
+  for (const command of [`npx --key ${KEY}`, KEY, `./${KEY}`, `/x/${KEY}`]) {
+    more([], command);
+    const found = problems("mcp");
+    assert.equal(found.length, 1);
+    assert.equal(found[0]?.status, command[0] === "." ? "warning" : "failed");
+  }
+  more([], `npx --key ${KEY}`);
+  only(problems("mcp"), "failed", /mcp\.docs: .*args/);
+  // the jail closes the registries
+  put("npm/npx", "", 0o755);
+  more([join(home, "npm")], "npx");
+  only(problems("mcp"), "warning", /mcp\.docs: .*registry\.npmjs\.org/);
+  more([join(home, "npm")], "npx");
+  put(
+    ".config/estafeta/profiles.toml",
+    readFileSync(join(home, ".config/estafeta/profiles.toml"), "utf8").replace(
+      "[sandbox.default]\n",
+      '[sandbox.default]\nallow_hosts = ["registry.npmjs.org"]\n',
+    ),
+  );
+  assert.deepEqual(problems("mcp"), []);
   more([], "sh", 'env = ["DOCS_KEY"]');
   only(problems("mcp"), "failed", /DOCS_KEY: is not set/);
   assert.deepEqual(problems("mcp", { DOCS_KEY: KEY }), []);
+});
+
+test("only the sandbox policy of the profile counts", () => {
+  config('[sandbox.other]\ntools = ["/none"]\n');
+  assert.deepEqual(problems("daily"), []);
+});
+
+test("the jail has the system and the tools, under their own names", () => {
+  put("real/bin/tool", "", 0o755);
+  symlinkSync("tool", join(home, "real/bin/near"));
+  symlinkSync(join(home, "real/bin/tool"), join(home, "real/bin/far"));
+  symlinkSync(join(home, "real"), join(home, "link"));
+  const link = join(home, "link");
+  const real = join(home, "real");
+  assert.equal(missingInJail("/opt/x/tool", []), undefined);
+  assert.equal(missingInJail("/etc/alternatives/tool", []), undefined);
+  assert.equal(missingInJail("/usr/bin/env", []), undefined);
+  assert.equal(missingInJail("/etc/tool", []), "/etc/tool");
+  assert.equal(missingInJail(`${link}/bin/near`, [link]), undefined);
+  assert.equal(missingInJail(`${real}/bin/far`, [real]), undefined);
+  // the target of the link has no place of its own there
+  assert.equal(missingInJail(`${link}/bin/far`, [link]), `${real}/bin/tool`);
+  assert.equal(missingInJail(`${real}/bin/tool`, [link]), `${real}/bin/tool`);
+  symlinkSync("loop", join(home, "real/bin/loop"));
+  assert.ok(missingInJail(`${real}/bin/loop`, [real]));
 });
 
 test("a fallback is checked too, with its name", () => {
